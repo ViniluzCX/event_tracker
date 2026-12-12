@@ -37,3 +37,9 @@ config :phoenix, :plug_init_mode, :runtime
 # Sort query params output of verified routes for robust url comparisons
 config :phoenix,
   sort_verified_routes_query_params: true
+
+# The event-store is replaced by Req.Test stubs: no network in the tests.
+config :tracker, :event_store,
+  url: "http://event-store.test",
+  token: "test-internal-token",
+  req_options: [plug: {Req.Test, Tracker.EventStore}]

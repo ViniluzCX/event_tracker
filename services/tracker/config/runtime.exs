@@ -24,6 +24,14 @@ config :tracker, TrackerWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
 if config_env() == :prod do
+  config :tracker, :event_store,
+    url:
+      System.get_env("EVENT_STORE_URL") ||
+        raise("environment variable EVENT_STORE_URL is missing."),
+    token:
+      System.get_env("INTERNAL_TOKEN") ||
+        raise("environment variable INTERNAL_TOKEN is missing.")
+
   database_url =
     System.get_env("DATABASE_URL") ||
       raise """

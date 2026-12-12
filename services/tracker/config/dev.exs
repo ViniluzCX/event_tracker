@@ -72,3 +72,9 @@ config :phoenix, :stacktrace_depth, 20
 
 # Initialize plugs at runtime for faster development compilation
 config :phoenix, :plug_init_mode, :runtime
+
+# Where the worker delivers events. Same names as .env.example; the defaults are for
+# running outside Compose.
+config :tracker, :event_store,
+  url: System.get_env("EVENT_STORE_URL", "http://localhost:3000"),
+  token: System.get_env("INTERNAL_TOKEN", "dev-internal-token-change-me")
