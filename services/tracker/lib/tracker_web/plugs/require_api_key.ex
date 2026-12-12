@@ -13,14 +13,23 @@ defmodule TrackerWeb.Plugs.RequireApiKey do
 
   def call(conn, _opts) do
     # Exactly one Authorization header: with two, which one is meant is ambiguous.
-    with [header] <- get_req_header(conn, "authorization"),
-         [_, key] <- Regex.run(~r/\ABearer\s+(\S+)\z/i, header),
-         {:ok, api_key} <- Accounts.authenticate_api_key(key) do
-      conn
-      |> assign(:api_key, api_key)
-      |> assign(:source, api_key.source)
-    else
-      _ -> ApiError.send_unauthorized(conn)
+    case get_req_header(conn, "authorization") do
+      [header] -> authenticate_authorization_header(conn, header)
+      _missing_or_several -> ApiError.send_unauthorized(conn)
+    end
+  end
+
+  defp authenticate_authorization_header(conn, header) do
+    case Regex.run(~r/\ABearer\s+(\S+)\z/i, header) do
+      [_, key] -> authenticate_key(conn, key)
+      nil -> ApiError.send_unauthorized(conn)
+    end
+  end
+
+  defp authenticate_key(conn, key) do
+    case Accounts.authenticate_api_key(key) do
+      {:ok, api_key} -> conn |> assign(:api_key, api_key) |> assign(:source, api_key.source)
+      :error -> ApiError.send_unauthorized(conn)
     end
   end
 end

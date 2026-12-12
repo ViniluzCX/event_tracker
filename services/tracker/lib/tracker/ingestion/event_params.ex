@@ -274,15 +274,23 @@ defmodule Tracker.Ingestion.EventParams do
       "must be an RFC 3339 timestamp with an explicit offset, such as 2026-12-12T10:30:00Z or 2026-12-12T07:30:00-03:00"
 
   defp normalize_timestamp_to_utc_millis(value) when is_binary(value) do
-    with true <- Regex.match?(@rfc3339, value),
-         {:ok, datetime, _offset} <- DateTime.from_iso8601(value) do
-      {:ok, format_instant_for_event_store(datetime), DateTime.to_unix(datetime, :millisecond)}
-    else
-      _ -> :error
+    case Regex.match?(@rfc3339, value) do
+      true -> parse_rfc3339_to_utc_millis(value)
+      false -> :error
     end
   end
 
   defp normalize_timestamp_to_utc_millis(_other), do: :error
+
+  defp parse_rfc3339_to_utc_millis(value) do
+    case DateTime.from_iso8601(value) do
+      {:ok, datetime, _offset} ->
+        {:ok, format_instant_for_event_store(datetime), DateTime.to_unix(datetime, :millisecond)}
+
+      {:error, _reason} ->
+        :error
+    end
+  end
 
   # properties / metadata: optional objects, limited by their serialized size.
   defp validate_json_object(body, field) do
