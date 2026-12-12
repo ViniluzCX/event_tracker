@@ -21,7 +21,7 @@ test-event-store: .env
 	docker compose run --build --rm --no-deps event-store clojure -M:test
 
 test-tracker: .env
-	docker compose run --rm -e MIX_ENV=test tracker mix test
+	docker compose run --rm -e MIX_ENV=test tracker sh -c "mix deps.get && mix test"
 
 # End-to-end check that every service answers. The event-store has no published port,
 # so it is probed from inside the tracker container, like the real client does.

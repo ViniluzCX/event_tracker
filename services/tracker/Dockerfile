@@ -20,4 +20,6 @@ COPY . .
 
 EXPOSE 4000
 
-CMD ["mix", "phx.server"]
+# deps and _build live in named volumes that outlive the image, so they can be older than
+# mix.lock: fetch what is missing, then create and migrate the database, then serve.
+CMD ["sh", "-c", "mix deps.get && mix ecto.create && mix ecto.migrate && mix phx.server"]
