@@ -35,3 +35,15 @@ local development only; `.env` is ignored by git.
 | postgres | `localhost:5432` | Bound to 127.0.0.1 |
 
 The `tracker` source is mounted into its container, so code changes reload automatically.
+
+## API keys
+
+Events are sent with an API key, and the key decides the event's `source`.
+
+```bash
+docker compose exec tracker mix tracker.gen_api_key payment-service   # prints the key once
+docker compose exec tracker mix tracker.revoke_api_key <id>           # stops it working
+```
+
+Send it as `Authorization: Bearer etk_...`. Only a SHA-256 of the key is stored, so a lost
+key cannot be recovered: revoke it and create another.
