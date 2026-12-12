@@ -2,7 +2,8 @@ defmodule Tracker.Repo.Migrations.CreateEventsInbox do
   use Ecto.Migration
 
   def change do
-    create table(:events_inbox) do
+    create table(:events_inbox, primary_key: false) do
+      add :id, :uuid, primary_key: true, default: fragment("generate_ulid()")
       add :source, :string, null: false
       add :event_id, :string, null: false
       add :payload, :map, null: false

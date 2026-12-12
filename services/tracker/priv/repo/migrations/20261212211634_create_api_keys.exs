@@ -2,7 +2,8 @@ defmodule Tracker.Repo.Migrations.CreateApiKeys do
   use Ecto.Migration
 
   def change do
-    create table(:api_keys) do
+    create table(:api_keys, primary_key: false) do
+      add :id, :uuid, primary_key: true, default: fragment("generate_ulid()")
       add :source, :string, null: false
       add :key_hash, :binary, null: false
       add :key_prefix, :string, null: false
