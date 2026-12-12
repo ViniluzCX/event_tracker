@@ -6,6 +6,7 @@
   ring/ring-jetty-adapter   {:mvn/version "1.15.6"}
   metosin/reitit-ring       {:mvn/version "0.11.0"}
   metosin/jsonista          {:mvn/version "1.0.2"}
+  metosin/malli             {:mvn/version "0.20.4"}
   com.datomic/local         {:mvn/version "1.0.301"}}
 
  :aliases
