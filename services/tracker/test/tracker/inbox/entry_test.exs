@@ -19,7 +19,7 @@ defmodule Tracker.Inbox.EntryTest do
   end
 
   defp insert!(overrides \\ %{}),
-    do: overrides |> attrs() |> Entry.create_changeset() |> Repo.insert!()
+    do: overrides |> attrs() |> Entry.changeset() |> Repo.insert!()
 
   # Runs raw SQL so the CHECK constraints are tested without the changeset in the way.
   defp sql!(statement, params \\ []), do: Repo.query!(statement, params)
@@ -55,7 +55,7 @@ defmodule Tracker.Inbox.EntryTest do
     end
 
     test "requires every field" do
-      changeset = Entry.create_changeset(%{})
+      changeset = Entry.changeset(%{})
 
       for field <- ~w(source event_id payload payload_hash received_at)a do
         assert %{^field => ["can't be blank"]} = errors_on(changeset)
@@ -67,7 +67,7 @@ defmodule Tracker.Inbox.EntryTest do
     test "a second insert of the same event is refused" do
       insert!()
 
-      assert {:error, changeset} = attrs() |> Entry.create_changeset() |> Repo.insert()
+      assert {:error, changeset} = attrs() |> Entry.changeset() |> Repo.insert()
       assert %{source: ["has already been taken"]} = errors_on(changeset)
     end
 
@@ -75,7 +75,7 @@ defmodule Tracker.Inbox.EntryTest do
       insert!()
 
       assert {:ok, _} =
-               %{source: "user-service"} |> attrs() |> Entry.create_changeset() |> Repo.insert()
+               %{source: "user-service"} |> attrs() |> Entry.changeset() |> Repo.insert()
     end
 
     test "another event id from the same source is a different event" do
@@ -84,7 +84,7 @@ defmodule Tracker.Inbox.EntryTest do
       assert {:ok, _} =
                %{event_id: "01J9Z3K8M2Q4R6T8V0WXYZ9999"}
                |> attrs()
-               |> Entry.create_changeset()
+               |> Entry.changeset()
                |> Repo.insert()
     end
 
@@ -93,7 +93,7 @@ defmodule Tracker.Inbox.EntryTest do
 
       entry =
         attrs()
-        |> Entry.create_changeset()
+        |> Entry.changeset()
         |> Repo.insert!(on_conflict: :nothing, conflict_target: [:source, :event_id])
 
       assert entry.id == nil

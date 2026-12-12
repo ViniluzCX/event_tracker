@@ -27,11 +27,11 @@ defmodule Tracker.Inbox.Entry do
   def statuses, do: @statuses
 
   @doc """
-  A new row. Always starts `received`: status, attempts and stored_at are not
-  cast, so callers cannot create an entry in another state.
+  Changeset for a new row. It always starts `received`: status, attempts and
+  stored_at are not cast, so callers cannot create an entry in another state.
   """
-  def create_changeset(attrs) do
-    %__MODULE__{}
+  def changeset(entry \\ %__MODULE__{}, attrs) do
+    entry
     |> cast(attrs, [:source, :event_id, :payload, :payload_hash, :received_at])
     |> validate_required([:source, :event_id, :payload, :payload_hash, :received_at])
     |> unique_constraint([:source, :event_id], name: :events_inbox_source_event_id_index)
