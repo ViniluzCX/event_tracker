@@ -22,7 +22,7 @@ defmodule Mix.Tasks.Tracker.RequeueTasksTest do
     end
   end
 
-  defp lost_event!(overrides \\ %{}, minutes_old \\ 10) do
+  defp lost_event!(overrides, minutes_old \\ 10) do
     event = create_event!(overrides)
     make_older!(event, minutes_old)
     delete_jobs!(event)
