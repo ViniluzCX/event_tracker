@@ -10,7 +10,7 @@
   (json/read-value (:body response) json/keyword-keys-object-mapper))
 
 (deftest health-test
-  (testing "GET /internal/v1/health responde 200 com JSON"
+  (testing "GET /internal/v1/health returns 200 with JSON"
     (let [response (call :get "/internal/v1/health")]
       (is (= 200 (:status response)))
       (is (= "application/json; charset=utf-8"
@@ -18,7 +18,7 @@
       (is (= {:status "ok" :service "event-store"} (body-of response))))))
 
 (deftest not-found-test
-  (testing "rota inexistente responde 404 no formato de erro do contrato"
-    (let [response (call :get "/internal/v1/nao-existe")]
+  (testing "unknown route returns 404 in the contract error format"
+    (let [response (call :get "/internal/v1/does-not-exist")]
       (is (= 404 (:status response)))
       (is (= "not_found" (get-in (body-of response) [:error :code]))))))
