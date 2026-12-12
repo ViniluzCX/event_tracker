@@ -33,20 +33,20 @@ defmodule Tracker.Ingestion.EventParams do
   Options: `:id_generator`, a 1-arity function that receives the event's time in
   milliseconds since the epoch (default `Ulid.generate/1`).
   """
-  @spec parse(term(), String.t(), keyword()) ::
+  @spec validate_and_normalize(term(), String.t(), keyword()) ::
           {:ok, parsed()} | {:error, :source_mismatch} | {:error, {:invalid, [error()]}}
-  def parse(body, key_source, opts \\ [])
+  def validate_and_normalize(body, key_source, opts \\ [])
 
-  def parse(body, key_source, opts) when is_map(body) and not is_struct(body) do
+  def validate_and_normalize(body, key_source, opts) when is_map(body) and not is_struct(body) do
     if source_mismatch?(body, key_source) do
       {:error, :source_mismatch}
     else
-      generator = Keyword.get(opts, :id_generator, &Ulid.generate/1)
-      build(body, key_source, generator)
+      generator = Keyword.get(opts, :id_generator, &Ulid.generate_for_time/1)
+      build_normalized_event(body, key_source, generator)
     end
   end
 
-  def parse(_body, _key_source, _opts) do
+  def validate_and_normalize(_body, _key_source, _opts) do
     {:error, {:invalid, [%{field: "$", reason: "body must be a JSON object"}]}}
   end
 
@@ -54,8 +54,8 @@ defmodule Tracker.Ingestion.EventParams do
   Renders an instant the way the event-store does: UTC, milliseconds, no fraction
   when it is zero (`2026-12-12T10:30:00Z`, `2026-12-12T10:30:00.120Z`).
   """
-  @spec format_instant(DateTime.t()) :: String.t()
-  def format_instant(%DateTime{} = datetime) do
+  @spec format_instant_for_event_store(DateTime.t()) :: String.t()
+  def format_instant_for_event_store(%DateTime{} = datetime) do
     millis = DateTime.truncate(datetime, :millisecond)
 
     case millis.microsecond do
@@ -75,15 +75,15 @@ defmodule Tracker.Ingestion.EventParams do
   `occurred_at` is the already-normalized `timestamp`; `received_at` is the instant
   the inbox row was created, reused unchanged on every retry.
   """
-  @spec to_store_body(map(), String.t(), DateTime.t()) :: map()
-  def to_store_body(event, payload_hash, %DateTime{} = received_at) do
+  @spec build_event_store_put_body(map(), String.t(), DateTime.t()) :: map()
+  def build_event_store_put_body(event, payload_hash, %DateTime{} = received_at) do
     %{
       "id" => event["id"],
       "event" => event["event"],
       "source" => event["source"],
       "entity" => event["entity"],
       "occurred_at" => event["timestamp"],
-      "received_at" => format_instant(received_at),
+      "received_at" => format_instant_for_event_store(received_at),
       "properties" => event["properties"],
       "metadata" => event["metadata"],
       "payload_hash" => payload_hash
@@ -99,18 +99,18 @@ defmodule Tracker.Ingestion.EventParams do
     end
   end
 
-  defp build(body, key_source, generator) do
+  defp build_normalized_event(body, key_source, generator) do
     # The timestamp comes first: a generated id takes its time from it.
-    {timestamp, timestamp_ms, timestamp_errors} = timestamp(body)
-    {id, id_generated, id_errors} = id(body, timestamp_ms, generator)
-    {event_type, event_errors} = event_type(body)
-    {entity, entity_errors} = entity(body)
-    {properties, properties_errors} = object(body, "properties")
-    {metadata, metadata_errors} = object(body, "metadata")
+    {timestamp, timestamp_ms, timestamp_errors} = validate_and_normalize_timestamp(body)
+    {id, id_generated, id_errors} = validate_or_generate_id(body, timestamp_ms, generator)
+    {event_type, event_errors} = validate_event_type(body)
+    {entity, entity_errors} = validate_entity(body)
+    {properties, properties_errors} = validate_json_object(body, "properties")
+    {metadata, metadata_errors} = validate_json_object(body, "metadata")
 
     errors =
-      unknown_fields(body) ++
-        source_type_errors(body) ++
+      find_unknown_fields(body) ++
+        validate_source_is_string(body) ++
         id_errors ++
         event_errors ++
         entity_errors ++
@@ -130,23 +130,28 @@ defmodule Tracker.Ingestion.EventParams do
           "metadata" => metadata
         }
 
-        {:ok, %{event: event, payload_hash: Canonical.hash(event), id_generated: id_generated}}
+        {:ok,
+         %{
+           event: event,
+           payload_hash: Canonical.sha256_of_canonical_json(event),
+           id_generated: id_generated
+         }}
 
       errors ->
         {:error, {:invalid, errors}}
     end
   end
 
-  defp unknown_fields(body) do
+  defp find_unknown_fields(body) do
     for key <- Map.keys(body), key not in @allowed_fields do
-      %{field: field_name(key), reason: "is not allowed"}
+      %{field: field_name_for_error(key), reason: "is not allowed"}
     end
   end
 
-  defp field_name(key) when is_binary(key), do: key
-  defp field_name(key), do: inspect(key)
+  defp field_name_for_error(key) when is_binary(key), do: key
+  defp field_name_for_error(key), do: inspect(key)
 
-  defp source_type_errors(body) do
+  defp validate_source_is_string(body) do
     case Map.fetch(body, "source") do
       {:ok, source} when not is_binary(source) ->
         [%{field: "source", reason: "must be a string"}]
@@ -159,7 +164,7 @@ defmodule Tracker.Ingestion.EventParams do
   # id: optional, a ULID when present. When missing it is generated from the event's
   # own time (`timestamp_ms`). If the timestamp itself is invalid there is nothing to
   # generate from, and that error is reported on `timestamp`.
-  defp id(body, timestamp_ms, generator) do
+  defp validate_or_generate_id(body, timestamp_ms, generator) do
     case Map.fetch(body, "id") do
       :error when is_nil(timestamp_ms) ->
         {nil, true, []}
@@ -177,7 +182,7 @@ defmodule Tracker.Ingestion.EventParams do
         {generator.(timestamp_ms), true, []}
 
       {:ok, id} ->
-        if Ulid.valid?(id) do
+        if Ulid.well_formed?(id) do
           {id, false, []}
         else
           {nil, false,
@@ -186,7 +191,7 @@ defmodule Tracker.Ingestion.EventParams do
     end
   end
 
-  defp event_type(body) do
+  defp validate_event_type(body) do
     case Map.fetch(body, "event") do
       :error ->
         {nil, [%{field: "event", reason: "is required"}]}
@@ -209,7 +214,7 @@ defmodule Tracker.Ingestion.EventParams do
     end
   end
 
-  defp entity(body) do
+  defp validate_entity(body) do
     case Map.fetch(body, "entity") do
       :error ->
         {nil, [%{field: "entity", reason: "is required"}]}
@@ -217,11 +222,11 @@ defmodule Tracker.Ingestion.EventParams do
       {:ok, entity} when is_map(entity) and not is_struct(entity) ->
         extras =
           for key <- Map.keys(entity), key not in ~w(type id) do
-            %{field: "entity." <> field_name(key), reason: "is not allowed"}
+            %{field: "entity." <> field_name_for_error(key), reason: "is not allowed"}
           end
 
-        {type, type_errors} = bounded_string(entity, "type", "entity.type", 64)
-        {id, id_errors} = bounded_string(entity, "id", "entity.id", 128)
+        {type, type_errors} = validate_string_length(entity, "type", "entity.type", 64)
+        {id, id_errors} = validate_string_length(entity, "id", "entity.id", 128)
         errors = extras ++ type_errors ++ id_errors
 
         if errors == [], do: {%{"type" => type, "id" => id}, []}, else: {nil, errors}
@@ -232,13 +237,13 @@ defmodule Tracker.Ingestion.EventParams do
   end
 
   # Length in UTF-16 code units, like the event-store (malli) counts it.
-  defp bounded_string(map, key, field, max) do
+  defp validate_string_length(map, key, field, max) do
     case Map.fetch(map, key) do
       :error ->
         {nil, [%{field: field, reason: "is required"}]}
 
       {:ok, value} when is_binary(value) ->
-        length = utf16_length(value)
+        length = utf16_code_unit_count(value)
 
         if length in 1..max//1 do
           {value, []}
@@ -251,42 +256,42 @@ defmodule Tracker.Ingestion.EventParams do
     end
   end
 
-  defp timestamp(body) do
+  defp validate_and_normalize_timestamp(body) do
     case Map.fetch(body, "timestamp") do
       :error ->
         {nil, nil, [%{field: "timestamp", reason: "is required"}]}
 
       {:ok, value} ->
-        case normalize_timestamp(value) do
+        case normalize_timestamp_to_utc_millis(value) do
           {:ok, text, millis} -> {text, millis, []}
-          :error -> {nil, nil, [%{field: "timestamp", reason: timestamp_reason()}]}
+          :error -> {nil, nil, [%{field: "timestamp", reason: timestamp_error_reason()}]}
         end
     end
   end
 
-  defp timestamp_reason,
+  defp timestamp_error_reason,
     do:
       "must be an RFC 3339 timestamp with an explicit offset, such as 2026-12-12T10:30:00Z or 2026-12-12T07:30:00-03:00"
 
-  defp normalize_timestamp(value) when is_binary(value) do
+  defp normalize_timestamp_to_utc_millis(value) when is_binary(value) do
     with true <- Regex.match?(@rfc3339, value),
          {:ok, datetime, _offset} <- DateTime.from_iso8601(value) do
-      {:ok, format_instant(datetime), DateTime.to_unix(datetime, :millisecond)}
+      {:ok, format_instant_for_event_store(datetime), DateTime.to_unix(datetime, :millisecond)}
     else
       _ -> :error
     end
   end
 
-  defp normalize_timestamp(_other), do: :error
+  defp normalize_timestamp_to_utc_millis(_other), do: :error
 
   # properties / metadata: optional objects, limited by their serialized size.
-  defp object(body, field) do
+  defp validate_json_object(body, field) do
     case Map.fetch(body, field) do
       :error ->
         {%{}, []}
 
       {:ok, value} when is_map(value) and not is_struct(value) ->
-        length = value |> Canonical.encode() |> utf16_length()
+        length = value |> Canonical.canonical_json() |> utf16_code_unit_count()
 
         if length <= @max_text_length do
           {value, []}
@@ -307,7 +312,7 @@ defmodule Tracker.Ingestion.EventParams do
   end
 
   # Datomic counts UTF-16 code units (Java's String.length), not graphemes or bytes.
-  defp utf16_length(text) do
+  defp utf16_code_unit_count(text) do
     text |> :unicode.characters_to_binary(:utf8, :utf16) |> byte_size() |> div(2)
   end
 end

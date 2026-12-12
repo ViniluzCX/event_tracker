@@ -12,7 +12,7 @@ defmodule Mix.Tasks.Tracker.ApiKeyTasksTest do
     :ok
   end
 
-  defp output do
+  defp printed_output do
     receive do
       {:mix_shell, :info, [text]} -> text
     after
@@ -23,7 +23,7 @@ defmodule Mix.Tasks.Tracker.ApiKeyTasksTest do
   describe "tracker.gen_api_key" do
     test "prints the key and the id" do
       GenApiKey.run(["payment-service"])
-      text = output()
+      text = printed_output()
 
       assert [_, key] = Regex.run(~r/key: (etk_\S+)/, text)
       assert [_, id] = Regex.run(~r/id:  (\S+)/, text)
@@ -31,12 +31,12 @@ defmodule Mix.Tasks.Tracker.ApiKeyTasksTest do
       assert text =~ "only time the key is shown"
       assert text =~ "mix tracker.revoke_api_key #{id}"
 
-      assert {:ok, %{source: "payment-service", id: ^id}} = Accounts.authenticate(key)
+      assert {:ok, %{source: "payment-service", id: ^id}} = Accounts.authenticate_api_key(key)
     end
 
     test "the printed key is not stored" do
       GenApiKey.run(["payment-service"])
-      [_, key] = Regex.run(~r/key: (etk_\S+)/, output())
+      [_, key] = Regex.run(~r/key: (etk_\S+)/, printed_output())
 
       %{rows: [[row]]} = Repo.query!("SELECT to_jsonb(api_keys)::text FROM api_keys")
       refute row =~ key
@@ -44,9 +44,9 @@ defmodule Mix.Tasks.Tracker.ApiKeyTasksTest do
 
     test "each run creates a new, different key" do
       GenApiKey.run(["payment-service"])
-      [_, first] = Regex.run(~r/key: (etk_\S+)/, output())
+      [_, first] = Regex.run(~r/key: (etk_\S+)/, printed_output())
       GenApiKey.run(["payment-service"])
-      [_, second] = Regex.run(~r/key: (etk_\S+)/, output())
+      [_, second] = Regex.run(~r/key: (etk_\S+)/, printed_output())
 
       refute first == second
     end
@@ -71,12 +71,12 @@ defmodule Mix.Tasks.Tracker.ApiKeyTasksTest do
   describe "tracker.revoke_api_key" do
     test "revokes the key, which then stops authenticating" do
       {:ok, api_key, key} = Accounts.create_api_key("payment-service")
-      assert {:ok, _} = Accounts.authenticate(key)
+      assert {:ok, _} = Accounts.authenticate_api_key(key)
 
       RevokeApiKey.run([api_key.id])
 
-      assert output() =~ ~s(Key #{api_key.id} of "payment-service" revoked)
-      assert Accounts.authenticate(key) == :error
+      assert printed_output() =~ ~s(Key #{api_key.id} of "payment-service" revoked)
+      assert Accounts.authenticate_api_key(key) == :error
     end
 
     test "revoking twice is harmless" do

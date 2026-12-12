@@ -1,13 +1,13 @@
 defmodule Tracker.GenerateUlidTest do
   use Tracker.DataCase, async: true
 
-  defp ulid!, do: Repo.query!("SELECT generate_ulid()").rows |> hd() |> hd()
+  defp generate_ulid!, do: Repo.query!("SELECT generate_ulid()").rows |> hd() |> hd()
 
   # The 48-bit millisecond time at the start of a 16-byte id.
-  defp time_of(<<millis::48, _random::80>>), do: millis
+  defp millis_of(<<millis::48, _random::80>>), do: millis
 
   test "returns a uuid" do
-    ulid = ulid!()
+    ulid = generate_ulid!()
 
     assert byte_size(ulid) == 16
     assert {:ok, text} = Ecto.UUID.load(ulid)
@@ -16,7 +16,7 @@ defmodule Tracker.GenerateUlidTest do
 
   test "starts with the current time in milliseconds" do
     before = System.system_time(:millisecond)
-    millis = time_of(ulid!())
+    millis = millis_of(generate_ulid!())
     after_ = System.system_time(:millisecond)
 
     # the database and this test share a clock, give or take scheduling
@@ -27,11 +27,11 @@ defmodule Tracker.GenerateUlidTest do
     ids =
       for _ <- 1..40 do
         Process.sleep(2)
-        ulid!()
+        generate_ulid!()
       end
 
     assert ids == Enum.sort(ids)
-    assert ids |> Enum.map(&time_of/1) |> Enum.dedup() |> length() > 30
+    assert ids |> Enum.map(&millis_of/1) |> Enum.dedup() |> length() > 30
   end
 
   test "the order of the text form matches the order of the bytes" do

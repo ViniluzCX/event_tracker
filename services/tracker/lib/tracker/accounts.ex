@@ -20,11 +20,11 @@ defmodule Tracker.Accounts do
   @spec create_api_key(String.t()) ::
           {:ok, ApiKey.t(), String.t()} | {:error, Ecto.Changeset.t()}
   def create_api_key(source) when is_binary(source) do
-    key = generate_key()
+    key = generate_plain_api_key()
 
     attrs = %{
       source: source,
-      key_hash: hash_key(key),
+      key_hash: sha256_of_api_key(key),
       key_prefix: String.slice(key, 0, @prefix_length)
     }
 
@@ -40,19 +40,19 @@ defmodule Tracker.Accounts do
   Unknown, revoked and malformed keys all give the same `:error`, so a caller cannot
   tell them apart. The lookup is by the hash of the whole key, never by its prefix.
   """
-  @spec authenticate(term()) :: {:ok, ApiKey.t()} | :error
-  def authenticate(key) when is_binary(key) do
+  @spec authenticate_api_key(term()) :: {:ok, ApiKey.t()} | :error
+  def authenticate_api_key(key) when is_binary(key) do
     # Anything that cannot be one of our keys is turned away before it is hashed or
     # reaches the database, however large it is.
     with true <- Regex.match?(@key_format, key),
-         %ApiKey{} = api_key <- active_key_by_hash(hash_key(key)) do
+         %ApiKey{} = api_key <- find_active_api_key_by_hash(sha256_of_api_key(key)) do
       {:ok, api_key}
     else
       _ -> :error
     end
   end
 
-  def authenticate(_other), do: :error
+  def authenticate_api_key(_other), do: :error
 
   @doc """
   Revokes a key by id. Revoking a key that is already revoked keeps its original
@@ -75,14 +75,14 @@ defmodule Tracker.Accounts do
   end
 
   @doc "The SHA-256 digest that is stored in place of the key."
-  @spec hash_key(String.t()) :: binary()
-  def hash_key(key), do: :crypto.hash(:sha256, key)
+  @spec sha256_of_api_key(String.t()) :: binary()
+  def sha256_of_api_key(key), do: :crypto.hash(:sha256, key)
 
-  defp generate_key do
+  defp generate_plain_api_key do
     "etk_" <> Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
   end
 
-  defp active_key_by_hash(hash) do
+  defp find_active_api_key_by_hash(hash) do
     Repo.one(from k in ApiKey, where: k.key_hash == ^hash and is_nil(k.revoked_at))
   end
 end

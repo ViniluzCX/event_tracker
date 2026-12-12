@@ -19,8 +19,8 @@ defmodule TrackerWeb.ApiError do
   `401`. The same answer for a missing, malformed, unknown or revoked key, so a
   caller learns nothing about which one it was.
   """
-  @spec unauthorized(Plug.Conn.t()) :: Plug.Conn.t()
-  def unauthorized(conn) do
+  @spec send_unauthorized(Plug.Conn.t()) :: Plug.Conn.t()
+  def send_unauthorized(conn) do
     conn
     |> put_resp_header("www-authenticate", "Bearer")
     |> send_error(401, "unauthorized", "missing or invalid API key")

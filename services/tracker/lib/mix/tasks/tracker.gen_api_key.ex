@@ -26,13 +26,13 @@ defmodule Mix.Tasks.Tracker.GenApiKey do
         """)
 
       {:error, changeset} ->
-        Mix.raise("could not create the key: " <> describe(changeset))
+        Mix.raise("could not create the key: " <> format_changeset_errors(changeset))
     end
   end
 
   def run(_args), do: Mix.raise("usage: mix tracker.gen_api_key <source>")
 
-  defp describe(changeset) do
+  defp format_changeset_errors(changeset) do
     changeset
     |> Ecto.Changeset.traverse_errors(fn {message, _opts} -> message end)
     |> Enum.map_join("; ", fn {field, messages} -> "#{field} #{Enum.join(messages, ", ")}" end)

@@ -1,25 +1,25 @@
-defmodule TrackerWeb.Plugs.AuthenticateTest do
+defmodule TrackerWeb.Plugs.RequireApiKeyTest do
   use TrackerWeb.ConnCase, async: true
 
   import ExUnit.CaptureLog
 
   alias Tracker.Accounts
-  alias TrackerWeb.Plugs.Authenticate
+  alias TrackerWeb.Plugs.RequireApiKey
 
-  defp call(conn), do: Authenticate.call(conn, Authenticate.init([]))
+  defp call_plug(conn), do: RequireApiKey.call(conn, RequireApiKey.init([]))
 
-  defp with_auth(conn, value), do: put_req_header(conn, "authorization", value)
+  defp put_authorization_header(conn, value), do: put_req_header(conn, "authorization", value)
 
-  defp key_for(source \\ "payment-service") do
+  defp create_key_for_source(source \\ "payment-service") do
     {:ok, api_key, key} = Accounts.create_api_key(source)
     {api_key, key}
   end
 
   describe "a valid key" do
     test "lets the request through and assigns the source", %{conn: conn} do
-      {api_key, key} = key_for("payment-service")
+      {api_key, key} = create_key_for_source("payment-service")
 
-      conn = conn |> with_auth("Bearer " <> key) |> call()
+      conn = conn |> put_authorization_header("Bearer " <> key) |> call_plug()
 
       refute conn.halted
       assert conn.assigns.source == "payment-service"
@@ -28,36 +28,39 @@ defmodule TrackerWeb.Plugs.AuthenticateTest do
     end
 
     test "the source is the key's, so two keys act as two sources", %{conn: conn} do
-      {_, payments} = key_for("payment-service")
-      {_, users} = key_for("user-service")
+      {_, payments} = create_key_for_source("payment-service")
+      {_, users} = create_key_for_source("user-service")
 
-      assert (conn |> with_auth("Bearer " <> payments) |> call()).assigns.source ==
+      assert (conn
+              |> put_authorization_header("Bearer " <> payments)
+              |> call_plug()).assigns.source ==
                "payment-service"
 
-      assert (conn |> with_auth("Bearer " <> users) |> call()).assigns.source == "user-service"
+      assert (conn |> put_authorization_header("Bearer " <> users) |> call_plug()).assigns.source ==
+               "user-service"
     end
 
     test "the scheme is case-insensitive and extra spaces are fine", %{conn: conn} do
-      {_, key} = key_for()
+      {_, key} = create_key_for_source()
 
       for header <- ["bearer " <> key, "BEARER " <> key, "Bearer   " <> key] do
-        refute (conn |> with_auth(header) |> call()).halted, header
+        refute (conn |> put_authorization_header(header) |> call_plug()).halted, header
       end
     end
   end
 
   describe "anything else is a 401" do
     setup do
-      {api_key, key} = key_for()
+      {api_key, key} = create_key_for_source()
       {:ok, _} = Accounts.revoke_api_key(api_key.id)
-      {_, active} = key_for()
+      {_, active} = create_key_for_source()
       unknown = "etk_" <> Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
 
       %{revoked: key, active: active, unknown: unknown}
     end
 
     test "no header", %{conn: conn} do
-      assert_unauthorized(call(conn))
+      assert_unauthorized(call_plug(conn))
     end
 
     test "every kind of bad credential", %{
@@ -80,7 +83,7 @@ defmodule TrackerWeb.Plugs.AuthenticateTest do
             "Bearer etk_short",
             "Bearer " <> String.duplicate("a", 100_000)
           ] do
-        assert_unauthorized(conn |> with_auth(header) |> call(), header)
+        assert_unauthorized(conn |> put_authorization_header(header) |> call_plug(), header)
       end
     end
 
@@ -96,7 +99,7 @@ defmodule TrackerWeb.Plugs.AuthenticateTest do
           ]
       }
 
-      assert_unauthorized(call(conn))
+      assert_unauthorized(call_plug(conn))
     end
 
     test "the answer is identical whatever the reason", %{
@@ -106,8 +109,8 @@ defmodule TrackerWeb.Plugs.AuthenticateTest do
     } do
       bodies =
         for header <- [nil, "Bearer " <> revoked, "Bearer " <> unknown, "Bearer nope", "Basic x"] do
-          conn = if header, do: with_auth(conn, header), else: conn
-          resp = call(conn)
+          conn = if header, do: put_authorization_header(conn, header), else: conn
+          resp = call_plug(conn)
           {resp.status, resp.resp_body, get_resp_header(resp, "www-authenticate")}
         end
 
@@ -115,7 +118,7 @@ defmodule TrackerWeb.Plugs.AuthenticateTest do
     end
 
     test "the body has the API's error shape", %{conn: conn} do
-      conn = call(conn)
+      conn = call_plug(conn)
 
       assert json_response(conn, 401) == %{
                "error" => %{
@@ -132,7 +135,10 @@ defmodule TrackerWeb.Plugs.AuthenticateTest do
     test "the submitted key is never echoed back or logged", %{conn: conn, unknown: unknown} do
       log =
         capture_log(fn ->
-          send(self(), {:conn, conn |> with_auth("Bearer " <> unknown) |> call()})
+          send(
+            self(),
+            {:conn, conn |> put_authorization_header("Bearer " <> unknown) |> call_plug()}
+          )
         end)
 
       assert_received {:conn, resp}
