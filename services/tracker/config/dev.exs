@@ -21,9 +21,12 @@ config :tracker, Tracker.Repo,
 # watchers to your application. For example, we can use it
 # to bundle .js and .css sources.
 config :tracker, TrackerWeb.Endpoint,
-  # Binding to loopback ipv4 address prevents access from other machines.
-  # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
-  http: [ip: {127, 0, 0, 1}],
+  # Binds to loopback by default, which prevents access from other machines.
+  # Inside a container the port must be reachable from outside, so Compose
+  # sets PHX_BIND_ALL=true to listen on every interface.
+  http: [
+    ip: if(System.get_env("PHX_BIND_ALL") == "true", do: {0, 0, 0, 0}, else: {127, 0, 0, 1})
+  ],
   check_origin: false,
   code_reloader: true,
   debug_errors: true,
