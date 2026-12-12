@@ -6,8 +6,8 @@ import Config
 # to provide built-in test partitioning in CI environment.
 # Run `mix help test` for more information.
 #
-# Credenciais vêm do ambiente (mesmos nomes do .env.example). Os defaults
-# são apenas valores de desenvolvimento local.
+# Credentials come from the environment (same names as .env.example). The
+# defaults are local development values only.
 config :tracker, Tracker.Repo,
   username: System.get_env("POSTGRES_USER", "tracker"),
   password: System.get_env("POSTGRES_PASSWORD", "tracker_dev"),
@@ -21,7 +21,7 @@ config :tracker, Tracker.Repo,
 # you can enable the server option below.
 config :tracker, TrackerWeb.Endpoint,
   http: [ip: {127, 0, 0, 1}, port: 4002],
-  # Valor FALSO, só para testes.
+  # FAKE value, for tests only.
   secret_key_base: String.duplicate("test-only-not-a-secret-", 4),
   server: false
 

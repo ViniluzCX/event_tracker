@@ -2,8 +2,8 @@ import Config
 
 # Configure your database
 #
-# Credenciais vêm do ambiente (mesmos nomes do .env.example). Os defaults
-# são apenas valores de desenvolvimento local.
+# Credentials come from the environment (same names as .env.example). The
+# defaults are local development values only.
 config :tracker, Tracker.Repo,
   username: System.get_env("POSTGRES_USER", "tracker"),
   password: System.get_env("POSTGRES_PASSWORD", "tracker_dev"),
@@ -27,7 +27,7 @@ config :tracker, TrackerWeb.Endpoint,
   check_origin: false,
   code_reloader: true,
   debug_errors: true,
-  # Valor FALSO, só para desenvolvimento local. Sobrescreva com SECRET_KEY_BASE.
+  # FAKE value, for local development only. Override with SECRET_KEY_BASE.
   secret_key_base:
     System.get_env("SECRET_KEY_BASE") || String.duplicate("dev-only-not-a-secret-", 4),
   watchers: []
