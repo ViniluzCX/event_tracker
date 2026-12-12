@@ -12,11 +12,13 @@
   (and (string? s)
        (try (Instant/parse s) true (catch Exception _ false))))
 
-(def ^:private ulid-re #"^[0-9A-HJKMNP-TV-Z]{26}$")
-(def ^:private source-re #"^[a-z0-9._-]{1,64}$")
+;; Anchored with \z, not $: in Java `$` also matches just before a final newline,
+;; so "payment-service\n" would pass a pattern ending in $.
+(def ^:private ulid-re #"^[0-9A-HJKMNP-TV-Z]{26}\z")
+(def ^:private source-re #"^[a-z0-9._-]{1,64}\z")
 ;; The lookahead caps the whole type at 128 characters.
-(def ^:private event-type-re #"^(?=.{1,128}$)[a-z0-9_]+(\.[a-z0-9_]+)+$")
-(def ^:private hash-re #"^sha256:[0-9a-f]{64}$")
+(def ^:private event-type-re #"^(?=.{1,128}\z)[a-z0-9_]+(\.[a-z0-9_]+)+\z")
+(def ^:private hash-re #"^sha256:[0-9a-f]{64}\z")
 
 (def Timestamp
   [:fn {:error/message "must be an ISO-8601 UTC timestamp"} iso-instant?])
@@ -46,6 +48,13 @@
     {:field  (str/join "." (map name (:in e)))
      :reason (me/error-message e)}))
 
+(defn- path-errors
+  "Errors for a value taken from the URL, reported under `field` (for example
+  path.id), since the value itself has no field name."
+  [field schema value]
+  (for [e (field-errors schema value)]
+    (assoc e :field field)))
+
 (defn- size-errors
   "Datomic rejects strings over 4096 characters, and properties and metadata are
   stored as JSON text. Measure the exact text that will be stored (event-store.json)
@@ -65,8 +74,8 @@
   and `path-id` come from the URL and must match the body."
   [body path-source path-id]
   (concat
-   (field-errors Source path-source)
-   (field-errors EventId path-id)
+   (path-errors "path.source" Source path-source)
+   (path-errors "path.id" EventId path-id)
    (if (map? body)
      (concat
       (field-errors EventInput body)

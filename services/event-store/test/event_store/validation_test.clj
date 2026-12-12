@@ -90,3 +90,19 @@
     (let [type-of-length (fn [n] (str "a." (apply str (repeat (- n 2) "b"))))]
       (is (empty? (errors (valid-event :event (type-of-length 128)))))
       (is (= #{"event"} (fields (valid-event :event (type-of-length 129))))))))
+
+;; --- a trailing newline must not slip past the patterns -----------------------
+
+(deftest trailing-newline-test
+  (testing "identifiers cannot end in a newline (in Java, $ matches before it)"
+    (is (= #{"id" "path.id"} (set (map :field (v/event-errors (valid-event :id (str ulid "\n"))
+                                                              "payment-service" (str ulid "\n"))))))
+    (is (seq (v/event-errors (valid-event :source "payment-service\n")
+                             "payment-service\n" ulid)))
+    (is (= #{"event"} (fields (valid-event :event "payment.completed\n"))))
+    (is (= #{"payload_hash"} (fields (valid-event :payload_hash (str hash* "\n")))))))
+
+(deftest path-errors-are-named-test
+  (testing "a bad value in the URL is reported under path.<name>, never under an empty name"
+    (is (some #{"path.source"} (map :field (v/event-errors (valid-event) "Bad Source" ulid))))
+    (is (some #{"path.id"} (map :field (v/event-errors (valid-event) "payment-service" "nope"))))))
