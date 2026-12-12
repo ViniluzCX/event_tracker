@@ -21,3 +21,4 @@ services/event-store/data/
 .idea/
 .vscode/
 .lsp/
+.clj-kondo/
