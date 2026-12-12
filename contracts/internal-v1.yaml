@@ -151,6 +151,120 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+    get:
+      tags: [events]
+      operationId: getEvent
+      summary: Get one event
+      description: |
+        Returns `404` when the event is not in Datomic. The tracker then checks its own inbox
+        to tell the client whether the event is `received`, `failed` or `dead`.
+      parameters:
+        - $ref: "#/components/parameters/Source"
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: The stored event.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventRecord"
+              example:
+                id: 01J9Z3K8M2Q4R6T8V0WXYZ1234
+                event: payment.completed
+                source: payment-service
+                entity:
+                  type: payment
+                  id: payment-123
+                occurred_at: "2026-12-12T10:30:00Z"
+                received_at: "2026-12-12T10:30:02Z"
+                stored_at: "2026-12-12T10:30:07Z"
+                properties:
+                  amount: 15000
+                  currency: BRL
+                metadata:
+                  environment: production
+                  version: 1.0.0
+                payload_hash: "sha256:8c0b38c00caf1c612f9993c4bd8761dab0fa9ee884d1d17e7f14776147e55e07"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /internal/v1/events:
+    get:
+      tags: [events]
+      operationId: listEvents
+      summary: List events with filters
+      description: |
+        Filters combine with AND. `from` is inclusive and `to` is exclusive, both applied to `occurred_at`.
+        Results are ordered by `(occurred_at, key)`, newest first by default.
+      parameters:
+        - name: type
+          in: query
+          description: Exact event type.
+          schema:
+            type: string
+        - name: source
+          in: query
+          schema:
+            $ref: "#/components/schemas/Source"
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Order"
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          $ref: "#/components/responses/EventPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidQuery"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /internal/v1/entities/{type}/{id}/events:
+    get:
+      tags: [entities]
+      operationId: getEntityTimeline
+      summary: Timeline of one entity
+      description: |
+        Events of one entity, ordered by `(occurred_at, key)`; `key` breaks ties.
+        Oldest first by default, which reads as a timeline.
+        An entity with no events returns an empty page, not `404`.
+      parameters:
+        - name: type
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 128
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Order"
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          $ref: "#/components/responses/EventPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidQuery"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
 components:
   securitySchemes:
     internalToken:
@@ -181,8 +295,81 @@ components:
       description: Event id (ULID).
       schema:
         $ref: "#/components/schemas/EventId"
+    From:
+      name: from
+      in: query
+      description: Inclusive lower bound on `occurred_at`.
+      schema:
+        $ref: "#/components/schemas/Timestamp"
+    To:
+      name: to
+      in: query
+      description: Exclusive upper bound on `occurred_at`.
+      schema:
+        $ref: "#/components/schemas/Timestamp"
+    Limit:
+      name: limit
+      in: query
+      description: Page size.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque value taken from `next_cursor` of the previous page. Callers must not parse it.
+      schema:
+        type: string
+        maxLength: 512
+    Order:
+      name: order
+      in: query
+      description: Sort direction. Defaults to `desc` on the list and to `asc` on an entity timeline.
+      schema:
+        type: string
+        enum: [asc, desc]
 
   responses:
+    EventPage:
+      description: A page of events. `next_cursor` is `null` on the last page.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/EventPage"
+          example:
+            items:
+              - id: 01J9Z3K8M2Q4R6T8V0WXYZ1234
+                event: payment.created
+                source: payment-service
+                entity:
+                  type: payment
+                  id: payment-123
+                occurred_at: "2026-12-12T10:00:00Z"
+                received_at: "2026-12-12T10:00:01Z"
+                stored_at: "2026-12-12T10:00:03Z"
+                properties:
+                  amount: 15000
+                  currency: BRL
+                metadata:
+                  environment: production
+                payload_hash: "sha256:8c0b38c00caf1c612f9993c4bd8761dab0fa9ee884d1d17e7f14776147e55e07"
+            next_cursor: eyJvIjoiMjAyNi0xMi0xMlQxMDowMDowMFoiLCJrIjoicGF5bWVudC1zZXJ2aWNlOjAxSjlaM0s4TTJRNFI2VDhWMFdYWVoxMjM0In0
+    InvalidQuery:
+      description: Invalid filter, cursor or pagination parameter.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: invalid_query
+              message: invalid query parameters
+              details:
+                fields:
+                  - field: limit
+                    reason: must be between 1 and 200
     Unauthorized:
       description: Missing or invalid internal token.
       content:
@@ -334,3 +521,29 @@ components:
           enum: [created, already_stored]
         event:
           $ref: "#/components/schemas/StoredRef"
+
+    EventRecord:
+      description: A stored event. Same fields as `EventInput`, plus `stored_at`.
+      allOf:
+        - $ref: "#/components/schemas/EventInput"
+        - type: object
+          required: [stored_at]
+          properties:
+            stored_at:
+              allOf:
+                - $ref: "#/components/schemas/Timestamp"
+              description: Datomic `tx-instant` of the transaction that stored the event.
+
+    EventPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventRecord"
+        next_cursor:
+          type: [string, "null"]
+          description: |
+            Opaque cursor for the next page, or `null` on the last page. Internally it carries the
+            `(occurred_at, key)` of the last item, which keeps pagination stable when new events arrive.
