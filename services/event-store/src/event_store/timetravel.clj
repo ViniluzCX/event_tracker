@@ -19,7 +19,14 @@
 (defn known-at
   "The database as it was at `t`: an instant (java.util.Date), a transaction
   number or a transaction id. Every query in event-store.queries accepts it in
-  place of a normal db value, so a past view needs no extra code."
+  place of a normal db value, so a past view needs no extra code.
+
+  Prefer a transaction number when you have one. An instant has millisecond
+  resolution and is not unique: when several transactions share a millisecond,
+  as-of that instant resolves to the first of them and hides the later ones. So
+  `(known-at db stored-at)` can miss an event written in the same millisecond as
+  an earlier transaction. If this is ever exposed over HTTP, document that
+  instants are only precise to the millisecond."
   [db t]
   (d/as-of db t))
 

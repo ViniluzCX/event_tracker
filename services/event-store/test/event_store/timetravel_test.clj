@@ -28,6 +28,11 @@
 (deftest known-at-instant-test
   (testing "a past view by instant: the tx-instant of an event includes it, a later one does not"
     (let [conn  (fx/conn-with-schema)
+          ;; Instants have millisecond resolution and do not identify one transaction.
+          ;; Without this pause the schema and A can share a millisecond, and as-of
+          ;; that instant resolves to the schema transaction, hiding A. (Measured:
+          ;; every failure in 300 runs happened when the two shared a millisecond.)
+          _     (Thread/sleep 15)
           a     (fx/put! conn {:id "A"})
           _     (Thread/sleep 15)
           _     (fx/put! conn {:id "B" :occurred_at "2026-12-12T10:05:00Z"})
