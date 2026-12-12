@@ -1,42 +1,13 @@
 defmodule Tracker.Ingestion.Canonical do
   @moduledoc """
-  Canonical JSON and the `payload_hash` computed from it.
+  Canonical JSON and the `payload_hash` computed from it, so the same event written
+  differently always hashes the same.
 
-  Two events that mean the same thing must hash the same, even if the client
-  wrote their JSON differently (key order, spaces, `1` vs `1.0` vs `1e2`).
-  Two events that differ in any value must hash differently.
+  Keys are sorted recursively, arrays keep their order, integral floats below 2^53
+  become integers, other floats are written like Java's `Double.toString` (the
+  event-store re-serializes numbers that way), and `nil` is kept.
 
-  The input is a term decoded from JSON (string keys, lists, binaries, numbers,
-  booleans and `nil`). The rules:
-
-    * objects: keys sorted by their UTF-8 bytes (which is code point order),
-      recursively, including objects inside arrays;
-    * arrays keep their order;
-    * integers stay integers;
-    * a float with an integral value becomes an integer (`1.0`, `1e2` -> `1`, `100`,
-      and `-0.0` -> `0`), as long as it is below 2^53, where doubles are exact;
-    * any other float uses the shortest digits that read back as the same number,
-      written like Java's `Double.toString`: plain notation from 10^-3 up to (not
-      including) 10^7 (`0.1`, `123456.5`), scientific otherwise (`1.23456785E7`,
-      `1.0E-7`). The event-store is a Java program and rewrites numbers this way, so
-      the text measured here for the 4096-character limit is the text it will store;
-      with any other style the same document could be a few characters longer there;
-    * `nil` is kept: `{"a":null}` is not the same as `{}`;
-    * no whitespace; strings escape only what JSON requires.
-
-  Known limits, on purpose:
-
-    * No Unicode normalization: a composed `é` and `e` + combining accent are
-      different strings and hash differently.
-    * If a JSON object repeats a key, the decoder keeps the last one, so that is
-      the value that is hashed.
-    * Floats of 2^53 or more are not converted to integers; they keep the float form
-      (`1.0E300`). Float style follows Java (JDK 19 or later, where `Double.toString`
-      is the shortest representation), not RFC 8785, which this module does not
-      claim to implement.
-
-  The numeric rules run on data that already passed schema validation, so
-  they only ever touch numbers inside the free-form `properties` and `metadata`.
+  Not normalized: Unicode forms. A repeated key keeps the last value.
   """
 
   # Doubles represent every integer exactly up to 2^53.

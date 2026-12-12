@@ -1,14 +1,7 @@
 defmodule Tracker.Ingestion.Ulid do
   @moduledoc """
-  ULID: 26 characters of Crockford base32, sortable by time.
-
-      01J9Z3K8M2 Q4R6T8V0WXYZ1234
-      |-- time --| |--- random ---|
-        48 bits         80 bits
-
-  Used to give an id to events that arrive without one. Ids generated in the same
-  millisecond are not ordered among themselves (the ULID spec's optional
-  "monotonic" mode is not needed here).
+  ULID: 26 Crockford base32 characters, a 48-bit millisecond time followed by 80
+  random bits, so ids sort by time. Used for events that arrive without an id.
   """
 
   import Bitwise
