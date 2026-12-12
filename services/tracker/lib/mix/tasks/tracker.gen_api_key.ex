@@ -10,7 +10,7 @@ defmodule Mix.Tasks.Tracker.GenApiKey do
 
   @impl Mix.Task
   def run([source]) do
-    Mix.Task.run("app.start")
+    Tracker.MixTasks.start_app_without_job_queues()
 
     case Tracker.Accounts.create_api_key(source) do
       {:ok, api_key, key} ->

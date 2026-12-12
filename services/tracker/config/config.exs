@@ -12,11 +12,16 @@ config :tracker,
   generators: [timestamp_type: :utc_datetime]
 
 # Configure the endpoint
-# Oban only enqueues for now: no queue runs jobs until the worker is implemented.
 config :tracker, Oban,
   repo: Tracker.Repo,
-  queues: false,
-  plugins: false
+  queues: [ingestion: 10],
+  plugins: [
+    # Completed, cancelled and discarded jobs are kept for a week. The inbox holds the
+    # permanent record of every event, so the jobs themselves can go.
+    {Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 7},
+    # Gives back jobs that were running when a node died.
+    {Oban.Plugins.Lifeline, rescue_after: :timer.minutes(30)}
+  ]
 
 config :tracker, TrackerWeb.Endpoint,
   url: [host: "localhost"],

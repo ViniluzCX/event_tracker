@@ -10,7 +10,7 @@ defmodule Mix.Tasks.Tracker.RevokeApiKey do
 
   @impl Mix.Task
   def run([id]) do
-    Mix.Task.run("app.start")
+    Tracker.MixTasks.start_app_without_job_queues()
 
     case Tracker.Accounts.revoke_api_key(id) do
       {:ok, api_key} ->
