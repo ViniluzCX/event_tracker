@@ -1,5 +1,5 @@
 (ns event-store.middleware
-  "Cross-cutting HTTP concerns. From outermost to innermost, as http/app applies them:
+  "Cross-cutting HTTP concerns. From outermost to innermost, as http/build-ring-app applies them:
   request-id, json encoding, error translation, authentication."
   (:require [clojure.string :as str]
             [event-store.errors :as errors]
@@ -41,7 +41,7 @@
 
 ;; --- errors -----------------------------------------------------------------
 
-(defn- log-error! [request e]
+(defn- log-unexpected-error! [request e]
   (binding [*out* *err*]
     (println (str "ERROR request-id=" (:request-id request)
                   " " (.getName (class e)) ": " (ex-message e)))))
@@ -59,30 +59,30 @@
       (catch clojure.lang.ExceptionInfo e
         (cond
           (= :invalid_query (:code (ex-data e)))
-          (errors/invalid-query (:fields (ex-data e)))
+          (errors/invalid-query-response (:fields (ex-data e)))
 
-          (errors/transient? e)
-          (do (log-error! request e) errors/datomic-unavailable)
+          (errors/transient-datomic-anomaly? e)
+          (do (log-unexpected-error! request e) errors/datomic-unavailable-response)
 
           :else
-          (do (log-error! request e) errors/internal-error)))
+          (do (log-unexpected-error! request e) errors/internal-error-response)))
       (catch Throwable e
-        (log-error! request e)
-        errors/internal-error))))
+        (log-unexpected-error! request e)
+        errors/internal-error-response))))
 
 ;; --- authentication ---------------------------------------------------------
 
-(defn- sha256 ^bytes [^String s]
+(defn- sha256-bytes ^bytes [^String s]
   (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))
 
-(defn token-matches?
+(defn token-matches-in-constant-time?
   "Constant-time comparison. Both sides are hashed first, so the comparison
   always runs over 32 bytes regardless of the lengths involved, and
   MessageDigest/isEqual does not stop at the first differing byte."
   [expected provided]
-  (MessageDigest/isEqual (sha256 expected) (sha256 provided)))
+  (MessageDigest/isEqual (sha256-bytes expected) (sha256-bytes provided)))
 
-(defn- bearer-token [request]
+(defn- extract-bearer-token [request]
   (some->> (get-in request [:headers "authorization"])
            (re-matches #"(?i)^Bearer\s+(\S+)$")
            second))
@@ -99,6 +99,6 @@
     (throw (IllegalArgumentException. "internal token must not be blank")))
   (fn [request]
     (if (or (contains? public-paths (:uri request))
-            (some->> (bearer-token request) (token-matches? token)))
+            (some->> (extract-bearer-token request) (token-matches-in-constant-time? token)))
       (handler request)
-      errors/unauthorized)))
+      errors/unauthorized-response)))

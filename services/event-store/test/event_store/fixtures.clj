@@ -8,7 +8,7 @@
   "A fresh in-memory database with the event schema installed."
   []
   (let [conn (test-db/fresh-conn)]
-    (schema/install! conn)
+    (schema/install-schema! conn)
     conn))
 
 (defn api-event
@@ -29,4 +29,4 @@
 (defn put!
   "Stores an event built from `overrides` and returns the put-event! result."
   [conn overrides]
-  (events/put-event! conn (api-event overrides)))
+  (events/put-event-idempotently! conn (api-event overrides)))

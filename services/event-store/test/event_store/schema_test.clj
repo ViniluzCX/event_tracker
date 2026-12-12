@@ -6,7 +6,7 @@
 
 (defn- conn-with-schema []
   (let [conn (test-db/fresh-conn)]
-    (schema/install! conn)
+    (schema/install-schema! conn)
     conn))
 
 (def ^:private event
@@ -25,8 +25,8 @@
 (deftest install-test
   (testing "installing the schema twice is harmless"
     (let [conn (test-db/fresh-conn)]
-      (schema/install! conn)
-      (is (some? (schema/install! conn)))
+      (schema/install-schema! conn)
+      (is (some? (schema/install-schema! conn)))
       (is (= 12 (count (d/q '[:find ?a
                               :where [?a :db/ident ?i]
                               [(namespace ?i) ?ns]

@@ -9,7 +9,7 @@
 (defn- valid-event [& {:as overrides}]
   (merge (fx/api-event {:id ulid :payload_hash hash*}) overrides))
 
-(defn- errors [body] (vec (v/event-errors body "payment-service" ulid)))
+(defn- errors [body] (vec (v/put-body-errors body "payment-service" ulid)))
 (defn- fields [body] (set (map :field (errors body))))
 
 (deftest valid-event-test
@@ -39,19 +39,19 @@
 
 (deftest path-must-match-body-test
   (testing "the URL and the body must describe the same event"
-    (is (= #{"source"} (set (map :field (v/event-errors (valid-event :source "other-service")
+    (is (= #{"source"} (set (map :field (v/put-body-errors (valid-event :source "other-service")
                                                         "payment-service" ulid)))))
-    (is (= #{"id"} (set (map :field (v/event-errors (valid-event)
+    (is (= #{"id"} (set (map :field (v/put-body-errors (valid-event)
                                                     "payment-service" "01J9Z3K8M2Q4R6T8V0WXYZ9999"))))))
   (testing "path segments are validated too"
-    (is (seq (v/event-errors (valid-event) "Bad Source" ulid)))
-    (is (seq (v/event-errors (valid-event) "payment-service" "nope")))))
+    (is (seq (v/put-body-errors (valid-event) "Bad Source" ulid)))
+    (is (seq (v/put-body-errors (valid-event) "payment-service" "nope")))))
 
 (deftest non-object-body-test
   (is (= [{:field "$" :reason "body must be a JSON object"}]
-         (vec (v/event-errors [1 2 3] "payment-service" ulid))))
+         (vec (v/put-body-errors [1 2 3] "payment-service" ulid))))
   (is (= [{:field "$" :reason "body must be a JSON object"}]
-         (vec (v/event-errors nil "payment-service" ulid)))))
+         (vec (v/put-body-errors nil "payment-service" ulid)))))
 
 ;; --- size limits (Datomic rejects strings over 4096 characters) --------------
 
@@ -95,14 +95,14 @@
 
 (deftest trailing-newline-test
   (testing "identifiers cannot end in a newline (in Java, $ matches before it)"
-    (is (= #{"id" "path.id"} (set (map :field (v/event-errors (valid-event :id (str ulid "\n"))
+    (is (= #{"id" "path.id"} (set (map :field (v/put-body-errors (valid-event :id (str ulid "\n"))
                                                               "payment-service" (str ulid "\n"))))))
-    (is (seq (v/event-errors (valid-event :source "payment-service\n")
+    (is (seq (v/put-body-errors (valid-event :source "payment-service\n")
                              "payment-service\n" ulid)))
     (is (= #{"event"} (fields (valid-event :event "payment.completed\n"))))
     (is (= #{"payload_hash"} (fields (valid-event :payload_hash (str hash* "\n")))))))
 
 (deftest path-errors-are-named-test
   (testing "a bad value in the URL is reported under path.<name>, never under an empty name"
-    (is (some #{"path.source"} (map :field (v/event-errors (valid-event) "Bad Source" ulid))))
-    (is (some #{"path.id"} (map :field (v/event-errors (valid-event) "payment-service" "nope"))))))
+    (is (some #{"path.source"} (map :field (v/put-body-errors (valid-event) "Bad Source" ulid))))
+    (is (some #{"path.id"} (map :field (v/put-body-errors (valid-event) "payment-service" "nope"))))))

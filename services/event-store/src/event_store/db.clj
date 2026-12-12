@@ -13,7 +13,7 @@
    :system      "event-tracker"
    :db-name     "events"})
 
-(defn client
+(defn build-datomic-client
   "Builds a Datomic Local client. `storage-dir` is a directory path or :mem
   (in-memory, used by the tests)."
   [{:keys [storage-dir system]}]
@@ -21,7 +21,7 @@
              :storage-dir storage-dir
              :system      system}))
 
-(defn connect!
+(defn connect-or-create-database!
   "Returns a connection, creating the database first if it does not exist.
   Creating a database that already exists is a no-op, so this is safe to call
   on every start."

@@ -80,7 +80,7 @@
     :db/cardinality :db.cardinality/one
     :db/doc         "sha256:<hex> computed by the tracker. Compared for equality only."}])
 
-(defn install!
+(defn install-schema!
   "Transacts the schema. Re-transacting an unchanged schema is a no-op, so it
   is safe to call on every start."
   [conn]

@@ -7,7 +7,7 @@
            (java.time Instant)
            (java.util Date)))
 
-(defn- ->inst [s]
+(defn- iso-string->date [s]
   (Date/from (Instant/parse s)))
 
 (defn event-key
@@ -15,7 +15,7 @@
   [source id]
   (str source ":" id))
 
-(defn ->tx-map
+(defn api-event->tx-map
   "Converts an API event (keyword keys, as parsed from the request) into
   Datomic attributes. `properties` and `metadata` are stored as opaque JSON."
   [{:keys [id event source entity occurred_at received_at properties metadata payload_hash]}]
@@ -25,13 +25,13 @@
    :event/source       source
    :event/entity-type  (:type entity)
    :event/entity-id    (:id entity)
-   :event/occurred-at  (->inst occurred_at)
-   :event/received-at  (->inst received_at)
-   :event/properties   (ej/->text properties)
-   :event/metadata     (ej/->text metadata)
+   :event/occurred-at  (iso-string->date occurred_at)
+   :event/received-at  (iso-string->date received_at)
+   :event/properties   (ej/value->json-text properties)
+   :event/metadata     (ej/value->json-text metadata)
    :event/payload-hash payload_hash})
 
-(defn- lookup
+(defn- find-stored-hash-and-time
   "Stored hash and stored-at (the tx-instant of the transaction that wrote the
   event) for `k`, or nil when the event does not exist."
   [db k]
@@ -43,14 +43,14 @@
                                db k))]
     {:stored-hash h :stored-at t}))
 
-(defn- classify
+(defn- classify-existing-event
   "Outcome for an event whose key already exists."
   [{:keys [stored-hash stored-at]} payload-hash]
   (if (= stored-hash payload-hash)
     {:status :already-stored :stored-at stored-at}
     {:status :conflict :stored-hash stored-hash}))
 
-(defn put-event!
+(defn put-event-idempotently!
   "Stores an API event idempotently. Returns one of:
 
     {:status :created        :key k :stored-at inst}
@@ -60,23 +60,23 @@
   A stored event is never overwritten. Two layers keep that true:
   1. a read first, so a retry does not even open a transaction (no empty
      transactions piling up in the history);
-  2. a transaction function (event-store.txfn/put-event) that repeats the check
+  2. a transaction function (event-store.txfn/put-event-unless-key-exists) that repeats the check
      inside the transaction, which closes the window between the read and the
      write when two PUTs for the same key race."
   [conn api-event]
-  (let [tx-map (->tx-map api-event)
+  (let [tx-map (api-event->tx-map api-event)
         k      (:event/key tx-map)
         h      (:event/payload-hash tx-map)
         done   #(assoc % :key k)]
-    (if-let [existing (lookup (d/db conn) k)]
-      (done (classify existing h))
+    (if-let [existing (find-stored-hash-and-time (d/db conn) k)]
+      (done (classify-existing-event existing h))
       (try
-        (let [result  (d/transact conn {:tx-data [(list 'event-store.txfn/put-event tx-map)]})
+        (let [result  (d/transact conn {:tx-data [(list 'event-store.txfn/put-event-unless-key-exists tx-map)]})
               created? (> (count (:tx-data result)) 1)]
           ;; The function returns [] when another writer stored the same payload
           ;; first; then the only datom in the transaction is its tx-instant.
           (done {:status    (if created? :created :already-stored)
-                 :stored-at (:stored-at (lookup (d/db conn) k))}))
+                 :stored-at (:stored-at (find-stored-hash-and-time (d/db conn) k))}))
         (catch ExceptionInfo e
           (if (= "payload_conflict" (ex-message e))
             (done {:status :conflict :stored-hash (:stored-hash (ex-data e))})

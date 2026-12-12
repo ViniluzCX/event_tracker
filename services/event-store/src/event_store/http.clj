@@ -8,25 +8,25 @@
             [reitit.ring :as ring]
             [ring.middleware.params :refer [wrap-params]]))
 
-(defn- routes [conn]
+(defn- build-routes [conn]
   [["/internal/v1"
-    ["/health"                    {:get (health/handler conn)}]
-    ["/events"                    {:get (handlers/list-events conn)}]
-    ["/events/:source/:id"        {:get (handlers/get-event conn)
-                                   :put (handlers/put-event conn)}]
-    ["/entities/:type/:id/events" {:get (handlers/timeline conn)}]]])
+    ["/health"                    {:get (health/health-handler conn)}]
+    ["/events"                    {:get (handlers/list-events-handler conn)}]
+    ["/events/:source/:id"        {:get (handlers/get-event-handler conn)
+                                   :put (handlers/put-event-handler conn)}]
+    ["/entities/:type/:id/events" {:get (handlers/entity-timeline-handler conn)}]]])
 
-(defn app
+(defn build-ring-app
   "Builds the Ring handler. `conn` is a Datomic connection and `token` the
   shared secret the tracker sends as `Authorization: Bearer <token>`."
   [{:keys [conn token]}]
   (-> (ring/ring-handler
-       (ring/router (routes conn))
+       (ring/router (build-routes conn))
        (ring/create-default-handler
-        {:not-found          (constantly (errors/not-found "route not found"))
-         :method-not-allowed (constantly (errors/error 405 "method_not_allowed"
+        {:not-found          (constantly (errors/not-found-response "route not found"))
+         :method-not-allowed (constantly (errors/error-response 405 "method_not_allowed"
                                                        "method not allowed on this route"))
-         :not-acceptable     (constantly (errors/error 406 "not_acceptable" "not acceptable"))}))
+         :not-acceptable     (constantly (errors/error-response 406 "not_acceptable" "not acceptable"))}))
       wrap-params
       (mw/wrap-auth token)
       mw/wrap-errors

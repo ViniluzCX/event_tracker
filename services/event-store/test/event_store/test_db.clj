@@ -7,5 +7,5 @@
   from seeing each other's data."
   []
   (let [id     (str (random-uuid))
-        client (db/client {:storage-dir :mem :system (str "test-" id)})]
-    (db/connect! client (str "db-" id))))
+        client (db/build-datomic-client {:storage-dir :mem :system (str "test-" id)})]
+    (db/connect-or-create-database! client (str "db-" id))))

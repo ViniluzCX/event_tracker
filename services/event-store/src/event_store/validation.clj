@@ -43,19 +43,19 @@
    [:metadata [:fn {:error/message "must be a JSON object"} map?]]
    [:payload_hash [:re {:error/message "must look like sha256:<64 hex characters>"} hash-re]]])
 
-(defn- field-errors [schema value]
+(defn- schema-field-errors [schema value]
   (for [e (:errors (m/explain schema value))]
     {:field  (str/join "." (map name (:in e)))
      :reason (me/error-message e)}))
 
-(defn- path-errors
+(defn- path-param-errors
   "Errors for a value taken from the URL, reported under `field` (for example
   path.id), since the value itself has no field name."
   [field schema value]
-  (for [e (field-errors schema value)]
+  (for [e (schema-field-errors schema value)]
     (assoc e :field field)))
 
-(defn- size-errors
+(defn- oversized-json-errors
   "Datomic rejects strings over 4096 characters, and properties and metadata are
   stored as JSON text. Measure the exact text that will be stored (event-store.json)
   so an oversized event is a permanent 422 here, never a retryable 500 later."
@@ -63,23 +63,23 @@
   (for [field [:properties :metadata]
         :let  [v (get body field)]
         :when (map? v)
-        :let  [n (count (ej/->text v))]
+        :let  [n (count (ej/value->json-text v))]
         :when (> n ej/max-text-length)]
     {:field  (name field)
      :reason (str "serialized JSON must be at most " ej/max-text-length
                   " characters (is " n ")")}))
 
-(defn event-errors
+(defn put-body-errors
   "Field errors for a PUT body, or an empty seq when it is valid. `path-source`
   and `path-id` come from the URL and must match the body."
   [body path-source path-id]
   (concat
-   (path-errors "path.source" Source path-source)
-   (path-errors "path.id" EventId path-id)
+   (path-param-errors "path.source" Source path-source)
+   (path-param-errors "path.id" EventId path-id)
    (if (map? body)
      (concat
-      (field-errors EventInput body)
-      (size-errors body)
+      (schema-field-errors EventInput body)
+      (oversized-json-errors body)
       (when (and (:source body) (not= path-source (:source body)))
         [{:field "source" :reason "does not match the path"}])
       (when (and (:id body) (not= path-id (:id body)))

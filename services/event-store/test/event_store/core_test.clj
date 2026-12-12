@@ -26,8 +26,8 @@
 
 (deftest server-over-the-wire-test
   (let [conn   (fx/conn-with-schema)
-        server (core/start! {:port 0 :conn conn :token token})
-        port   (core/local-port server)
+        server (core/start-server! {:port 0 :conn conn :token token})
+        port   (core/listening-port server)
         auth   (str "Bearer " token)
         event  (json/write-value-as-string
                 (fx/api-event {:payload_hash (str "sha256:" (apply str (repeat 64 "a")))}))
@@ -49,4 +49,4 @@
           (is (= 200 (:status r)))
           (is (= "payment.completed" (get-in r [:body :event])))))
       (finally
-        (core/stop! server)))))
+        (core/stop-server! server)))))

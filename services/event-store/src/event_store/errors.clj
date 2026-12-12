@@ -11,41 +11,41 @@
     503  datomic_unavailable  transient database failure           (retry)
     500  internal_error       a bug on our side                     (retry)")
 
-(defn error
+(defn error-response
   "A Ring response carrying the contract's error body."
-  ([status code message] (error status code message {}))
+  ([status code message] (error-response status code message {}))
   ([status code message details]
    {:status status
     :body   {:error {:code code :message message :details details}}}))
 
-(def unauthorized
-  (assoc-in (error 401 "unauthorized" "missing or invalid internal token")
+(def unauthorized-response
+  (assoc-in (error-response 401 "unauthorized" "missing or invalid internal token")
             [:headers "WWW-Authenticate"] "Bearer"))
 
-(defn not-found [message] (error 404 "not_found" message))
+(defn not-found-response [message] (error-response 404 "not_found" message))
 
-(defn invalid-event [fields]
-  (error 422 "invalid_event" "body does not match the contract" {:fields (vec fields)}))
+(defn invalid-event-response [fields]
+  (error-response 422 "invalid_event" "body does not match the contract" {:fields (vec fields)}))
 
-(defn invalid-query [fields]
-  (error 422 "invalid_query" "invalid query parameters" {:fields (vec fields)}))
+(defn invalid-query-response [fields]
+  (error-response 422 "invalid_query" "invalid query parameters" {:fields (vec fields)}))
 
-(defn payload-conflict [stored-hash]
-  (error 409 "payload_conflict" "event key already stored with a different payload"
+(defn payload-conflict-response [stored-hash]
+  (error-response 409 "payload_conflict" "event key already stored with a different payload"
          {:stored_hash stored-hash}))
 
-(def datomic-unavailable
-  (error 503 "datomic_unavailable" "could not reach Datomic"))
+(def datomic-unavailable-response
+  (error-response 503 "datomic_unavailable" "could not reach Datomic"))
 
-(def internal-error
-  (error 500 "internal_error" "unexpected error"))
+(def internal-error-response
+  (error-response 500 "internal_error" "unexpected error"))
 
 (def ^:private transient-categories
   #{:cognitect.anomalies/unavailable
     :cognitect.anomalies/busy
     :cognitect.anomalies/interrupted})
 
-(defn transient?
+(defn transient-datomic-anomaly?
   "True for Datomic anomalies that are worth retrying."
   [e]
   (contains? transient-categories (:cognitect.anomalies/category (ex-data e))))

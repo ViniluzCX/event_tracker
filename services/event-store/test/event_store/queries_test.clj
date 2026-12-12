@@ -104,18 +104,18 @@
 (deftest timeline-test
   (let [db (d/db (seed!))]
     (testing "an entity's events, oldest first by default"
-      (is (= ["01" "02" "03"] (ids (q/timeline db "payment" "p1" {})))))
+      (is (= ["01" "02" "03"] (ids (q/entity-timeline db "payment" "p1" {})))))
     (testing "only that entity's events"
-      (is (= ["05"] (ids (q/timeline db "payment" "p2" {})))))
+      (is (= ["05"] (ids (q/entity-timeline db "payment" "p2" {})))))
     (testing "newest first with :desc"
-      (is (= ["03" "02" "01"] (ids (q/timeline db "payment" "p1" {:order :desc})))))
+      (is (= ["03" "02" "01"] (ids (q/entity-timeline db "payment" "p1" {:order :desc})))))
     (testing "paginates like the list"
       (is (= [["01" "02"] ["03"]]
-             (all-pages #(q/timeline db "payment" "p1" {:limit 2 :cursor %})))))
+             (all-pages #(q/entity-timeline db "payment" "p1" {:limit 2 :cursor %})))))
     (testing "an entity with no events is an empty page, not an error"
-      (is (= {:items [] :next-cursor nil} (q/timeline db "payment" "ghost" {}))))
+      (is (= {:items [] :next-cursor nil} (q/entity-timeline db "payment" "ghost" {}))))
     (testing "entity type and id are matched together"
-      (is (= [] (ids (q/timeline db "user" "p1" {})))))))
+      (is (= [] (ids (q/entity-timeline db "user" "p1" {})))))))
 
 (deftest invalid-input-test
   (let [db (d/db (seed!))]

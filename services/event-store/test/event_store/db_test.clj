@@ -4,9 +4,9 @@
             [event-store.db :as db]))
 
 (deftest connect-test
-  (let [client (db/client {:storage-dir :mem :system "connect-test"})]
+  (let [client (db/build-datomic-client {:storage-dir :mem :system "connect-test"})]
     (testing "connect! creates the database and returns a usable connection"
-      (let [conn (db/connect! client "events")]
+      (let [conn (db/connect-or-create-database! client "events")]
         (is (some? (d/db conn)))
         (d/transact conn {:tx-data [{:db/ident       :probe/name
                                      :db/valueType   :db.type/string
@@ -14,7 +14,7 @@
         (d/transact conn {:tx-data [{:probe/name "kept"}]})))
 
     (testing "connecting again to an existing database keeps its data"
-      (let [conn (db/connect! client "events")]
+      (let [conn (db/connect-or-create-database! client "events")]
         (is (= [["kept"]]
                (d/q '[:find ?n :where [_ :probe/name ?n]] (d/db conn))))))))
 

@@ -11,7 +11,7 @@
   2048 emoji pass, 2049 do not."
   4096)
 
-(defn ->text
+(defn value->json-text
   "The JSON text for `value`."
   [value]
   (json/write-value-as-string value))

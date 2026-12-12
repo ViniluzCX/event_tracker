@@ -15,7 +15,7 @@
 (def default-limit 50)
 (def max-limit 200)
 
-(defn- invalid-query
+(defn- invalid-query-error
   "Signals a bad query parameter. The HTTP layer maps it to 422 invalid_query."
   [field reason]
   (ex-info "invalid_query" {:code :invalid_query
@@ -25,10 +25,10 @@
 ;; Opaque to callers. It carries the (occurred-at, key) of the last item of the
 ;; previous page, which keeps pagination stable while new events arrive.
 
-(defn- iso [^Date d] (str (.toInstant d)))
+(defn- instant->iso-string [^Date d] (str (.toInstant d)))
 
 (defn encode-cursor [{:keys [occurred-at key]}]
-  (let [payload (json/write-value-as-string {:o (iso occurred-at) :k key})]
+  (let [payload (json/write-value-as-string {:o (instant->iso-string occurred-at) :k key})]
     (.encodeToString (.withoutPadding (Base64/getUrlEncoder)) (.getBytes payload "UTF-8"))))
 
 (defn decode-cursor
@@ -42,25 +42,25 @@
         (throw (IllegalArgumentException. "malformed cursor")))
       {:occurred-at (Date/from (Instant/parse o)) :key k})
     (catch Exception _
-      (throw (invalid-query "cursor" "is not a valid cursor")))))
+      (throw (invalid-query-error "cursor" "is not a valid cursor")))))
 
 ;; --- shaping results --------------------------------------------------------
 
-(defn- parse-json [s]
+(defn- parse-json-text [s]
   (json/read-value s json/keyword-keys-object-mapper))
 
-(defn- ->api
+(defn- event-entity->api-record
   "Datomic entity (pulled) plus its stored-at into the contract's EventRecord."
   [e stored-at]
   {:id           (:event/id e)
    :event        (:event/type e)
    :source       (:event/source e)
    :entity       {:type (:event/entity-type e) :id (:event/entity-id e)}
-   :occurred_at  (iso (:event/occurred-at e))
-   :received_at  (iso (:event/received-at e))
-   :stored_at    (iso stored-at)
-   :properties   (parse-json (:event/properties e))
-   :metadata     (parse-json (:event/metadata e))
+   :occurred_at  (instant->iso-string (:event/occurred-at e))
+   :received_at  (instant->iso-string (:event/received-at e))
+   :stored_at    (instant->iso-string stored-at)
+   :properties   (parse-json-text (:event/properties e))
+   :metadata     (parse-json-text (:event/metadata e))
    :payload_hash (:event/payload-hash e)})
 
 (def ^:private pull-pattern
@@ -68,7 +68,7 @@
    :event/occurred-at :event/received-at :event/properties :event/metadata
    :event/payload-hash])
 
-(defn- hydrate
+(defn- load-api-records
   "Full API records for the entity ids, in the same order."
   [db eids]
   (let [stored-at (into {} (d/q '[:find ?e ?t
@@ -76,7 +76,7 @@
                                   :where [?e :event/key _ ?tx]
                                   [?tx :db/txInstant ?t]]
                                 db (vec eids)))]
-    (mapv #(->api (d/pull db pull-pattern %) (stored-at %)) eids)))
+    (mapv #(event-entity->api-record (d/pull db pull-pattern %) (stored-at %)) eids)))
 
 ;; --- get one ----------------------------------------------------------------
 
@@ -85,11 +85,11 @@
   [db source id]
   (when-let [eid (ffirst (d/q '[:find ?e :in $ ?k :where [?e :event/key ?k]]
                               db (str source ":" id)))]
-    (first (hydrate db [eid]))))
+    (first (load-api-records db [eid]))))
 
 ;; --- list and timeline ------------------------------------------------------
 
-(defn- rows
+(defn- find-matching-event-rows
   "[eid occurred-at key] for every event matching the equality filters.
   Equality filters go to Datalog (they hit indexes); the time range is applied
   afterwards, in memory, together with ordering and paging."
@@ -104,15 +104,15 @@
                                (map #(nth % 2)) active)}
           :args  (into [db] (map first) active)})))
 
-(defn- check-opts [{:keys [limit order cursor] :as opts}]
+(defn- validate-and-default-options [{:keys [limit order cursor] :as opts}]
   (let [limit (or limit default-limit)]
     (when-not (<= 1 limit max-limit)
-      (throw (invalid-query "limit" (str "must be between 1 and " max-limit))))
+      (throw (invalid-query-error "limit" (str "must be between 1 and " max-limit))))
     (when-not (#{:asc :desc} order)
-      (throw (invalid-query "order" "must be asc or desc")))
+      (throw (invalid-query-error "order" "must be asc or desc")))
     (assoc opts :limit limit :cursor (some-> cursor decode-cursor))))
 
-(defn- page
+(defn- fetch-event-page
   [db filters {:keys [limit order cursor from to]}]
   (let [sort-key (fn [[_ occ k]] [occ k])
         past?    (fn [row]
@@ -123,14 +123,14 @@
         in-range? (fn [[_ occ _]]
                     (and (or (nil? from) (not (neg? (compare occ from))))
                          (or (nil? to)   (neg? (compare occ to)))))
-        sorted   (->> (rows db filters)
+        sorted   (->> (find-matching-event-rows db filters)
                       (filter in-range?)
                       (sort-by sort-key (if (= order :asc) compare #(compare %2 %1)))
                       (filter past?))
         window   (take limit sorted)
         more?    (> (count sorted) limit)
         [_ occ k] (last window)]
-    {:items       (hydrate db (map first window))
+    {:items       (load-api-records db (map first window))
      :next-cursor (when more? (encode-cursor {:occurred-at occ :key k}))}))
 
 (defn list-events
@@ -138,13 +138,13 @@
   :limit (1..200, default 50) :cursor :order (:asc or :desc, default :desc).
   Returns {:items [...] :next-cursor string-or-nil}."
   [db opts]
-  (page db (select-keys opts [:type :source])
-        (check-opts (merge {:order :desc} opts))))
+  (fetch-event-page db (select-keys opts [:type :source])
+        (validate-and-default-options (merge {:order :desc} opts))))
 
-(defn timeline
+(defn entity-timeline
   "Events of one entity. Same opts as list-events except :type/:source; the
   default order is :asc (oldest first), which reads as a timeline. An entity
   with no events yields an empty page."
   [db entity-type entity-id opts]
-  (page db {:entity [entity-type entity-id]}
-        (check-opts (merge {:order :asc} opts))))
+  (fetch-event-page db {:entity [entity-type entity-id]}
+        (validate-and-default-options (merge {:order :asc} opts))))

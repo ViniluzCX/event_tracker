@@ -3,7 +3,7 @@
   (:require [datomic.client.api :as d]
             [event-store.errors :as errors]))
 
-(defn- datomic-up?
+(defn- datomic-answers-queries?
   "Runs the cheapest real query: if it works, the connection and the schema are usable."
   [conn]
   (try
@@ -11,10 +11,10 @@
     true
     (catch Throwable _ false)))
 
-(defn handler
+(defn health-handler
   "200 while Datomic answers, 503 datomic_unavailable otherwise."
   [conn]
   (fn [_request]
-    (if (datomic-up? conn)
+    (if (datomic-answers-queries? conn)
       {:status 200 :body {:status "ok" :service "event-store"}}
-      errors/datomic-unavailable)))
+      errors/datomic-unavailable-response)))

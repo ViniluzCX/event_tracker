@@ -5,7 +5,7 @@
   (for Datomic Local, that is this JVM)."
   (:require [datomic.client.api :as d]))
 
-(defn put-event
+(defn put-event-unless-key-exists
   "Returns tx-data that stores `event` unless its :event/key already exists.
 
   - key absent                    -> [event]  (store it)

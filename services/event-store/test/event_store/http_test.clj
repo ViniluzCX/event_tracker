@@ -14,7 +14,7 @@
 
 (defn- new-app []
   (let [conn (fx/conn-with-schema)]
-    {:conn conn :app (http/app {:conn conn :token token})}))
+    {:conn conn :app (http/build-ring-app {:conn conn :token token})}))
 
 (defn- call
   [app method uri & {:keys [body query auth headers] :or {auth (str "Bearer " token)}}]
@@ -53,7 +53,7 @@
 
 (deftest health-reports-unavailable-test
   (testing "503 when Datomic cannot be queried"
-    (let [r ((http/app {:conn nil :token token})
+    (let [r ((http/build-ring-app {:conn nil :token token})
              {:request-method :get :uri "/internal/v1/health" :headers {}})]
       (is (= 503 (:status r)))
       (is (= "datomic_unavailable" (code-of r))))))
@@ -135,7 +135,7 @@
 (deftest put-transient-failure-test
   (testing "a transient Datomic failure is 503, so the worker retries"
     (let [{:keys [app]} (new-app)]
-      (with-redefs [events/put-event! (fn [& _] (throw (ex-info "down" {:cognitect.anomalies/category
+      (with-redefs [events/put-event-idempotently! (fn [& _] (throw (ex-info "down" {:cognitect.anomalies/category
                                                                         :cognitect.anomalies/unavailable})))]
         (let [r (put! app)]
           (is (= 503 (:status r)))
@@ -145,7 +145,7 @@
 (deftest put-unexpected-failure-test
   (testing "an unexpected error is 500, not a stack trace"
     (let [{:keys [app]} (new-app)]
-      (with-redefs [events/put-event! (fn [& _] (throw (RuntimeException. "secret detail")))]
+      (with-redefs [events/put-event-idempotently! (fn [& _] (throw (RuntimeException. "secret detail")))]
         (let [r (put! app)]
           (is (= 500 (:status r)))
           (is (= "internal_error" (code-of r)))

@@ -10,12 +10,12 @@
 ;; --- token comparison -------------------------------------------------------
 
 (deftest token-matches-test
-  (is (true?  (mw/token-matches? "s3cret" "s3cret")))
-  (is (false? (mw/token-matches? "s3cret" "s3cre")))
-  (is (false? (mw/token-matches? "s3cret" "s3cret!")))
-  (is (false? (mw/token-matches? "s3cret" "")))
+  (is (true?  (mw/token-matches-in-constant-time? "s3cret" "s3cret")))
+  (is (false? (mw/token-matches-in-constant-time? "s3cret" "s3cre")))
+  (is (false? (mw/token-matches-in-constant-time? "s3cret" "s3cret!")))
+  (is (false? (mw/token-matches-in-constant-time? "s3cret" "")))
   (testing "different lengths are handled without error"
-    (is (false? (mw/token-matches? "short" (apply str (repeat 10000 "x")))))))
+    (is (false? (mw/token-matches-in-constant-time? "short" (apply str (repeat 10000 "x")))))))
 
 (deftest blank-token-is-refused-test
   (testing "the service must not start open because of a missing configuration"
