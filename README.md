@@ -47,3 +47,37 @@ docker compose exec tracker mix tracker.revoke_api_key <id>           # stops it
 
 Send it as `Authorization: Bearer etk_...`. Only a SHA-256 of the key is stored, so a lost
 key cannot be recovered: revoke it and create another.
+
+## Sending an event
+
+```bash
+curl -X POST http://localhost:4000/api/v1/events \
+  -H "Authorization: Bearer etk_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "01J9Z3K8M2Q4R6T8V0WXYZ1234",
+    "event": "payment.completed",
+    "entity": {"type": "payment", "id": "payment-123"},
+    "timestamp": "2026-12-12T10:30:00-03:00",
+    "properties": {"amount": 15000, "currency": "BRL"}
+  }'
+```
+
+`id` is optional (a ULID). Without it the server generates one, tells you in the response
+(`"id_generated": true`), and a repeated request is a new event: send your own `id` to make
+retries safe. `timestamp` needs an explicit UTC offset. `source` comes from your key.
+
+| Status | Meaning |
+|---|---|
+| 202 | Accepted: stored and queued. The body has the event `id`, its `status` and `received_at` |
+| 200 | Already received with the same content (a safe retry); `status` is where it is now |
+| 400 / 415 | The body is not valid JSON / not `application/json` |
+| 401 | Missing, invalid or revoked API key |
+| 403 | The `source` in the body is not the key's source |
+| 409 | The same `id` was already received with different content |
+| 413 | The body is larger than 64 KB |
+| 422 | The event does not match the contract; every problem is listed under `error.details.fields` |
+| 503 | The database is unavailable: retry later |
+
+Every error looks like `{"error": {"code": "...", "message": "...", "details": {}}}`, and every
+response carries an `X-Request-Id`.
