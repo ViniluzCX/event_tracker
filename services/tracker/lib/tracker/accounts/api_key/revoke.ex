@@ -9,15 +9,17 @@ defmodule Tracker.Accounts.ApiKey.Revoke do
   def call(id) do
     case Accounts.get_api_key(id) do
       {:ok, %ApiKey{revoked_at: nil} = api_key} ->
-         revoke_if_still_active(api_key)
-         
+        revoke_if_still_active(api_key)
+
       {:ok, %ApiKey{} = already_revoked} ->
         {:ok, already_revoked}
-      {:error, :not_found} = not_found -> not_found
+
+      {:error, :not_found} =
+          not_found ->
+        not_found
     end
   end
 
-  # Conditional, so two concurrent revocations cannot overwrite the first timestamp.
   defp revoke_if_still_active(%ApiKey{id: id}) do
     now = DateTime.utc_now()
 
