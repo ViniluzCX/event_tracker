@@ -41,4 +41,45 @@ defmodule Tracker.Inbox.Event do
     |> validate_required([:source, :event_id, :payload, :payload_hash, :received_at])
     |> unique_constraint([:source, :event_id], name: :events_inbox_source_event_id_index)
   end
+
+  @doc """
+  Changeset for where an event is in its delivery: status, attempts, last error and the
+  instant it was stored. The identity and the payload cannot be changed.
+  """
+  def update_changeset(%__MODULE__{} = event, attrs) do
+    event
+    |> cast(attrs, [:status, :attempts, :last_error, :stored_at])
+    |> validate_required([:status, :attempts])
+    |> validate_stated([:status, :attempts])
+    |> validate_number(:attempts, greater_than_or_equal_to: 0)
+    |> validate_stored_at_matches_status()
+  end
+
+  # validate_required is satisfied by the value the event already has, but an update of
+  # the delivery must always say where the event is and how many attempts were made.
+  defp validate_stated(changeset, fields) do
+    Enum.reduce(fields, changeset, fn field, acc ->
+      case Map.has_key?(acc.params || %{}, Atom.to_string(field)) do
+        true -> acc
+        false -> add_error(acc, field, "can't be blank")
+      end
+    end)
+  end
+
+  # The database enforces the same rule; this gives a readable error before it does.
+  defp validate_stored_at_matches_status(changeset) do
+    case {get_field(changeset, :status), get_field(changeset, :stored_at)} do
+      {:stored, nil} ->
+        add_error(changeset, :stored_at, "is required when the status is stored")
+
+      {:stored, _stored_at} ->
+        changeset
+
+      {_other_status, nil} ->
+        changeset
+
+      {_other_status, _stored_at} ->
+        add_error(changeset, :stored_at, "must be empty unless the status is stored")
+    end
+  end
 end

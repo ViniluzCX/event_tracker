@@ -27,4 +27,21 @@ defmodule Tracker.Inbox do
   def find_or_create_event(parsed_event, received_at \\ DateTime.utc_now()) do
     Event.FindOrCreate.call(parsed_event, received_at)
   end
+
+  @doc "The event with this id, or `{:error, :not_found}` (also for a malformed id)."
+  @spec get_event(term()) :: {:ok, Event.t()} | {:error, :not_found}
+  defdelegate get_event(id), to: Event.Get, as: :call
+
+  @doc """
+  Records where an event is in its delivery: `:status`, `:attempts`, and optionally
+  `:last_error` and `:stored_at` (required when the status is `:stored`).
+
+  It only changes an event that is still `:received`, in one conditional statement, so
+  an event that was stored, failed or died is never overwritten, even by two workers
+  racing. Returns the updated event, or `{:error, :not_found}`, `{:error, :not_pending}`
+  (it is no longer `:received`) or `{:error, changeset}` for invalid values.
+  """
+  @spec update_event_delivery(term(), map()) ::
+          {:ok, Event.t()} | {:error, :not_found | :not_pending | Ecto.Changeset.t()}
+  defdelegate update_event_delivery(id, attrs), to: Event.Update, as: :call
 end
