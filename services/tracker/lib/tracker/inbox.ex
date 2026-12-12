@@ -28,6 +28,18 @@ defmodule Tracker.Inbox do
     Event.FindOrCreate.call(parsed_event, received_at)
   end
 
+  @doc """
+  Queues the job that delivers a `:received` event, unless one is already waiting or
+  running for it. Returns `{:ok, :enqueued}`, `{:ok, :already_queued}`, or
+  `{:error, :not_found}` / `{:error, :not_pending}` (the event is no longer `:received`).
+
+  Safe to call twice, and at the same time from several places: at most one active job
+  exists per event.
+  """
+  @spec enqueue_store_job(term()) ::
+          {:ok, :enqueued | :already_queued} | {:error, :not_found | :not_pending}
+  defdelegate enqueue_store_job(id), to: Event.EnqueueJob, as: :call
+
   @doc "The event with this id, or `{:error, :not_found}` (also for a malformed id)."
   @spec get_event(term()) :: {:ok, Event.t()} | {:error, :not_found}
   defdelegate get_event(id), to: Event.Get, as: :call

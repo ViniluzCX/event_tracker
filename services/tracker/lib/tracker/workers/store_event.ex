@@ -12,12 +12,33 @@ defmodule Tracker.Workers.StoreEvent do
   """
   use Oban.Worker, queue: :ingestion, max_attempts: 10
 
+  import Ecto.Query, only: [from: 2]
+
   require Logger
+
+  # While a job is in one of these states, the event is being taken care of.
+  @active_job_states [:available, :scheduled, :executing, :retryable]
 
   alias Tracker.EventStore
   alias Tracker.Inbox
   alias Tracker.Inbox.Event
   alias Tracker.Ingestion.EventParams
+
+  @doc "The states in which a job for an event counts as waiting or running."
+  @spec active_job_states() :: [atom()]
+  def active_job_states, do: @active_job_states
+
+  @doc "The jobs that are waiting or running to deliver the inbox event `inbox_id`."
+  @spec active_jobs_query(String.t()) :: Ecto.Query.t()
+  def active_jobs_query(inbox_id) do
+    states = Enum.map(@active_job_states, &Atom.to_string/1)
+
+    from(j in Oban.Job,
+      where: j.worker == ^Oban.Worker.to_string(__MODULE__),
+      where: j.state in ^states,
+      where: fragment("? @> jsonb_build_object('inbox_id', ?::text)", j.args, ^inbox_id)
+    )
+  end
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"inbox_id" => inbox_id}} = job) do
