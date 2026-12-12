@@ -219,14 +219,29 @@ defmodule Tracker.Ingestion.CanonicalTest do
       kinds = if depth == 0, do: 6, else: 8
 
       case :rand.uniform(kinds) do
-        1 -> nil
-        2 -> Enum.random([true, false])
-        3 -> :rand.uniform(2_000_000) - 1_000_000
-        4 -> Enum.random([0.5, 1.0, 2.25, -3.0, 1.0e-3, 12.5, 100.0, 7.0e10])
-        5 -> Enum.random(["", "a", "é", "😀", "with \"quotes\"", "line\nbreak", "a/b"])
-        6 -> Enum.random(["x", "y"])
-        7 -> for _ <- 1..:rand.uniform(4), do: random_value(depth - 1)
-        8 -> random_object(depth - 1)
+        1 ->
+          nil
+
+        2 ->
+          Enum.random([true, false])
+
+        3 ->
+          :rand.uniform(2_000_000) - 1_000_000
+
+        4 ->
+          Enum.random([0.5, 1.0, 2.25, -3.0, 1.0e-3, 12.5, 100.0, 7.0e10])
+
+        5 ->
+          Enum.random(["", "a", "é", "😀", "with \"quotes\"", "line\nbreak", "a/b"])
+
+        6 ->
+          Enum.random(["x", "y"])
+
+        7 ->
+          for _ <- 1..:rand.uniform(4), do: random_value(depth - 1)
+
+        8 ->
+          random_object(depth - 1)
       end
     end
 

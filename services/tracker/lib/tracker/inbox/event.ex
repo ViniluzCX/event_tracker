@@ -60,8 +60,11 @@ defmodule Tracker.Inbox.Event do
   defp validate_stated(changeset, fields) do
     Enum.reduce(fields, changeset, fn field, acc ->
       case Map.has_key?(acc.params || %{}, Atom.to_string(field)) do
-        true -> acc
-        false -> add_error(acc, field, "can't be blank")
+        true ->
+          acc
+
+        false ->
+          add_error(acc, field, "can't be blank")
       end
     end)
   end

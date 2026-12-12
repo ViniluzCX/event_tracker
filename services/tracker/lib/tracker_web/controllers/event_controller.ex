@@ -9,8 +9,11 @@ defmodule TrackerWeb.EventController do
 
   def create(%{assigns: %{source: source}} = conn, _params) do
     case EventParams.validate_and_normalize(event_body(conn), source) do
-      {:ok, parsed_event} -> find_or_create_event(conn, parsed_event)
-      {:error, reason} -> {:error, reason}
+      {:ok, parsed_event} ->
+        find_or_create_event(conn, parsed_event)
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 

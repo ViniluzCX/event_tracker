@@ -8,16 +8,24 @@ defmodule Tracker.Inbox.Event.Update do
 
   def call(id, attrs) do
     case Inbox.get_event(id) do
-      {:ok, %Event{status: :received} = event} -> update_pending_event(event, attrs)
-      {:ok, %Event{}} -> {:error, :not_pending}
-      {:error, :not_found} = not_found -> not_found
+      {:ok, %Event{status: :received} = event} ->
+        update_pending_event(event, attrs)
+
+      {:ok, %Event{}} ->
+        {:error, :not_pending}
+
+      {:error, :not_found} = not_found ->
+        not_found
     end
   end
 
   defp update_pending_event(event, attrs) do
     case Event.update_changeset(event, attrs) do
-      %Ecto.Changeset{valid?: true, changes: changes} -> write_if_still_pending(event.id, changes)
-      %Ecto.Changeset{} = invalid -> {:error, invalid}
+      %Ecto.Changeset{valid?: true, changes: changes} ->
+        write_if_still_pending(event.id, changes)
+
+      %Ecto.Changeset{} = invalid ->
+        {:error, invalid}
     end
   end
 
@@ -28,8 +36,11 @@ defmodule Tracker.Inbox.Event.Update do
     query = from(e in Event, where: e.id == ^id and e.status == :received)
 
     case Repo.update_all(query, set: updates) do
-      {1, _rows} -> Inbox.get_event(id)
-      {0, _rows} -> {:error, :not_pending}
+      {1, _rows} ->
+        Inbox.get_event(id)
+
+      {0, _rows} ->
+        {:error, :not_pending}
     end
   end
 end

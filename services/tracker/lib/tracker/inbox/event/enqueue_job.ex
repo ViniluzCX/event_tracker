@@ -8,8 +8,11 @@ defmodule Tracker.Inbox.Event.EnqueueJob do
 
   def call(id) do
     case Ecto.UUID.cast(id) do
-      {:ok, uuid} -> uuid |> enqueue_in_transaction() |> unwrap()
-      :error -> {:error, :not_found}
+      {:ok, uuid} ->
+        uuid |> enqueue_in_transaction() |> unwrap()
+
+      :error ->
+        {:error, :not_found}
     end
   end
 
@@ -23,9 +26,14 @@ defmodule Tracker.Inbox.Event.EnqueueJob do
   # *tries* the lock, so it cannot be the thing the guarantee rests on.)
   defp enqueue_while_holding_the_event(uuid) do
     case Repo.one(from e in Event, where: e.id == ^uuid, lock: "FOR UPDATE") do
-      %Event{status: :received} -> insert_job_unless_one_is_active(uuid)
-      %Event{} -> Repo.rollback(:not_pending)
-      nil -> Repo.rollback(:not_found)
+      %Event{status: :received} ->
+        insert_job_unless_one_is_active(uuid)
+
+      %Event{} ->
+        Repo.rollback(:not_pending)
+
+      nil ->
+        Repo.rollback(:not_found)
     end
   end
 

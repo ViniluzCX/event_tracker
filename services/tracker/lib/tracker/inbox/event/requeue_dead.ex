@@ -9,8 +9,11 @@ defmodule Tracker.Inbox.Event.RequeueDead do
 
   def call(id) do
     case Ecto.UUID.cast(id) do
-      {:ok, uuid} -> uuid |> revive_in_transaction() |> read_back()
-      :error -> {:error, :not_found}
+      {:ok, uuid} ->
+        uuid |> revive_in_transaction() |> read_back()
+
+      :error ->
+        {:error, :not_found}
     end
   end
 
@@ -23,9 +26,14 @@ defmodule Tracker.Inbox.Event.RequeueDead do
   # received without a job.
   defp revive_while_holding_the_event(uuid) do
     case Repo.one(from e in Event, where: e.id == ^uuid, lock: "FOR UPDATE") do
-      %Event{status: :dead} -> make_received_and_queue_job(uuid)
-      %Event{} -> Repo.rollback(:not_dead)
-      nil -> Repo.rollback(:not_found)
+      %Event{status: :dead} ->
+        make_received_and_queue_job(uuid)
+
+      %Event{} ->
+        Repo.rollback(:not_dead)
+
+      nil ->
+        Repo.rollback(:not_found)
     end
   end
 

@@ -18,8 +18,11 @@ defmodule Tracker.Inbox.Event.RequeueStuck do
   # finished: both are fine, and are counted so the caller can see them.
   defp enqueue_job(event) do
     case Inbox.enqueue_store_job(event.id) do
-      {:ok, outcome} -> {event.id, outcome}
-      {:error, _not_pending_or_gone} -> {event.id, :no_longer_pending}
+      {:ok, outcome} ->
+        {event.id, outcome}
+
+      {:error, _not_pending_or_gone} ->
+        {event.id, :no_longer_pending}
     end
   end
 end

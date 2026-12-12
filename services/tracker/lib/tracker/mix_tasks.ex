@@ -10,9 +10,8 @@ defmodule Tracker.MixTasks do
   def start_app_without_job_queues do
     # Only before the application starts: changing the setting afterwards would do nothing.
     case List.keymember?(Application.started_applications(), :tracker, 0) do
-
       true ->
-         :already_started
+        :already_started
 
       false ->
         configure_oban_without_job_processing()

@@ -15,8 +15,11 @@ defmodule Tracker.Accounts.ApiKey.Create do
     }
 
     case attrs |> ApiKey.changeset() |> Repo.insert() do
-      {:ok, api_key} -> {:ok, api_key, key}
-      {:error, changeset} -> {:error, changeset}
+      {:ok, api_key} ->
+        {:ok, api_key, key}
+
+      {:error, changeset} ->
+        {:error, changeset}
     end
   end
 

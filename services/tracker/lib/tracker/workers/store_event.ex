@@ -67,9 +67,14 @@ defmodule Tracker.Workers.StoreEvent do
       EventParams.build_event_store_put_body(event.payload, event.payload_hash, event.received_at)
 
     case EventStore.put_event(body, request_id: request_id(event, job)) do
-      {:ok, %{stored_at: stored_at}} -> record_stored(event, job, stored_at)
-      {:error, {:permanent, error}} -> record_failed(event, job, error)
-      {:error, {:retry, error}} -> retry_or_give_up(event, job, error)
+      {:ok, %{stored_at: stored_at}} ->
+        record_stored(event, job, stored_at)
+
+      {:error, {:permanent, error}} ->
+        record_failed(event, job, error)
+
+      {:error, {:retry, error}} ->
+        retry_or_give_up(event, job, error)
     end
   end
 
@@ -106,8 +111,11 @@ defmodule Tracker.Workers.StoreEvent do
   # (another worker, or a run whose answer we lost): their result stands and this job is done.
   defp finish(event, attrs, result) do
     case Inbox.update_event_delivery(event.id, attrs) do
-      {:ok, _event} -> result
-      {:error, :not_pending} -> :ok
+      {:ok, _event} ->
+        result
+
+      {:error, :not_pending} ->
+        :ok
     end
   end
 

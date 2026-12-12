@@ -59,8 +59,11 @@ defmodule Tracker.EventStore.Event.Put do
 
   defp stored(outcome, %{"event" => %{"stored_at" => stored_at}}) when is_binary(stored_at) do
     case DateTime.from_iso8601(stored_at) do
-      {:ok, datetime, _offset} -> {:ok, %{outcome: outcome, stored_at: datetime}}
-      {:error, _reason} -> unreadable_success()
+      {:ok, datetime, _offset} ->
+        {:ok, %{outcome: outcome, stored_at: datetime}}
+
+      {:error, _reason} ->
+        unreadable_success()
     end
   end
 

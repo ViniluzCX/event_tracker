@@ -94,8 +94,11 @@ defmodule Tracker.Ingestion.EventParams do
 
   defp source_mismatch?(body, key_source) do
     case Map.fetch(body, "source") do
-      {:ok, source} when is_binary(source) -> source != key_source
-      _ -> false
+      {:ok, source} when is_binary(source) ->
+        source != key_source
+
+      _ ->
+        false
     end
   end
 
@@ -275,8 +278,11 @@ defmodule Tracker.Ingestion.EventParams do
 
   defp normalize_timestamp_to_utc_millis(value) when is_binary(value) do
     case Regex.match?(@rfc3339, value) do
-      true -> parse_rfc3339_to_utc_millis(value)
-      false -> :error
+      true ->
+        parse_rfc3339_to_utc_millis(value)
+
+      false ->
+        :error
     end
   end
 

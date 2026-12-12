@@ -15,8 +15,11 @@ defmodule TrackerWeb.ErrorJSON do
 
   defp status_from_template(template) do
     case Integer.parse(template) do
-      {status, ".json"} -> status
-      _other -> 500
+      {status, ".json"} ->
+        status
+
+      _other ->
+        500
     end
   end
 
