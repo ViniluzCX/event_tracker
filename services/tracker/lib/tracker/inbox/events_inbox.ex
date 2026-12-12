@@ -1,4 +1,4 @@
-defmodule Tracker.Inbox.Entry do
+defmodule Tracker.Inbox.EventsInbox do
   @moduledoc """
   A row of `events_inbox`: an event the tracker accepted, waiting to be stored.
 

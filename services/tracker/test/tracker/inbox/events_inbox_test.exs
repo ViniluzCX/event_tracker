@@ -1,7 +1,7 @@
-defmodule Tracker.Inbox.EntryTest do
+defmodule Tracker.Inbox.EventsInboxTest do
   use Tracker.DataCase, async: true
 
-  alias Tracker.Inbox.Entry
+  alias Tracker.Inbox.EventsInbox
 
   @hash "sha256:" <> String.duplicate("a", 64)
 
@@ -19,7 +19,7 @@ defmodule Tracker.Inbox.EntryTest do
   end
 
   defp insert!(overrides \\ %{}),
-    do: overrides |> attrs() |> Entry.changeset() |> Repo.insert!()
+    do: overrides |> attrs() |> EventsInbox.changeset() |> Repo.insert!()
 
   # Runs raw SQL so the CHECK constraints are tested without the changeset in the way.
   defp sql!(statement, params \\ []), do: Repo.query!(statement, params)
@@ -55,7 +55,7 @@ defmodule Tracker.Inbox.EntryTest do
     end
 
     test "requires every field" do
-      changeset = Entry.changeset(%{})
+      changeset = EventsInbox.changeset(%{})
 
       for field <- ~w(source event_id payload payload_hash received_at)a do
         assert %{^field => ["can't be blank"]} = errors_on(changeset)
@@ -68,7 +68,7 @@ defmodule Tracker.Inbox.EntryTest do
       entry = insert!()
 
       assert {:ok, _} = Ecto.UUID.cast(entry.id)
-      assert Repo.get!(Entry, entry.id).id == entry.id
+      assert Repo.get!(EventsInbox, entry.id).id == entry.id
     end
 
     test "carries the time of creation, so it sorts like inserted_at" do
@@ -114,7 +114,7 @@ defmodule Tracker.Inbox.EntryTest do
     test "a second insert of the same event is refused" do
       insert!()
 
-      assert {:error, changeset} = attrs() |> Entry.changeset() |> Repo.insert()
+      assert {:error, changeset} = attrs() |> EventsInbox.changeset() |> Repo.insert()
       assert %{source: ["has already been taken"]} = errors_on(changeset)
     end
 
@@ -122,7 +122,7 @@ defmodule Tracker.Inbox.EntryTest do
       insert!()
 
       assert {:ok, _} =
-               %{source: "user-service"} |> attrs() |> Entry.changeset() |> Repo.insert()
+               %{source: "user-service"} |> attrs() |> EventsInbox.changeset() |> Repo.insert()
     end
 
     test "another event id from the same source is a different event" do
@@ -131,7 +131,7 @@ defmodule Tracker.Inbox.EntryTest do
       assert {:ok, _} =
                %{event_id: "01J9Z3K8M2Q4R6T8V0WXYZ9999"}
                |> attrs()
-               |> Entry.changeset()
+               |> EventsInbox.changeset()
                |> Repo.insert()
     end
 
@@ -140,11 +140,11 @@ defmodule Tracker.Inbox.EntryTest do
 
       entry =
         attrs()
-        |> Entry.changeset()
+        |> EventsInbox.changeset()
         |> Repo.insert!(on_conflict: :nothing, conflict_target: [:source, :event_id])
 
       assert entry.id == nil
-      assert Repo.aggregate(Entry, :count) == 1
+      assert Repo.aggregate(EventsInbox, :count) == 1
     end
   end
 
@@ -162,7 +162,7 @@ defmodule Tracker.Inbox.EntryTest do
     test "its labels are exactly the statuses the schema knows, in lifecycle order" do
       %{rows: [[labels]]} = sql!("SELECT enum_range(NULL::events_inbox_status)::text[]")
 
-      assert labels == Enum.map(Entry.statuses(), &Atom.to_string/1)
+      assert labels == Enum.map(EventsInbox.statuses(), &Atom.to_string/1)
     end
 
     test "the default is received" do
@@ -176,7 +176,7 @@ defmodule Tracker.Inbox.EntryTest do
     end
 
     test "every status survives a round trip through Ecto" do
-      for status <- Entry.statuses() do
+      for status <- EventsInbox.statuses() do
         entry =
           insert!(%{
             event_id:
@@ -185,12 +185,12 @@ defmodule Tracker.Inbox.EntryTest do
 
         stored_at = if status == :stored, do: DateTime.utc_now(), else: nil
 
-        Entry
+        EventsInbox
         |> Repo.get!(entry.id)
         |> Ecto.Changeset.change(status: status, stored_at: stored_at)
         |> Repo.update!()
 
-        assert Repo.get!(Entry, entry.id).status == status
+        assert Repo.get!(EventsInbox, entry.id).status == status
       end
     end
 
