@@ -25,9 +25,14 @@ services:
     environment:
       EVENT_STORE_PORT: "3000"
       INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+      EVENT_STORE_DATA_DIR: /data
     # No published ports: only services on the Compose network (the tracker) can reach it.
     expose:
       - "3000"
+    volumes:
+      # Datomic Local keeps its files here. One process per directory, so this service
+      # must stay a single replica.
+      - event_store_data:/data
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:3000/internal/v1/health"]
       interval: 5s
@@ -68,5 +73,6 @@ services:
 
 volumes:
   postgres_data:
+  event_store_data:
   tracker_build:
   tracker_deps:
