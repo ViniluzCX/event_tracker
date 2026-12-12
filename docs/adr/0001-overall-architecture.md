@@ -45,7 +45,7 @@ Rule to avoid duplicated responsibility: the `tracker` decides whether an event 
 
 `/internal/v1/...`, `Authorization: Bearer` token, `X-Request-Id`, errors as `{"error":{"code","message","details"}}`. Specification in `contracts/internal-v1.yaml`.
 
-How responses map to Oban: 200/201 → `stored`; 409/422/other 4xx → `failed` (job cancelled); 5xx/timeout/connection error → retry with backoff.
+How responses map to Oban: 200/201 → `stored`; 409/422 and other 4xx → `failed` (job cancelled); 401/403/408/429, 5xx, redirects, timeouts and connection errors → retry with backoff, and `dead` when the attempts run out.
 
 ## Consequences
 

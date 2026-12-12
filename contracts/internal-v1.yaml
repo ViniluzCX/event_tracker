@@ -20,7 +20,12 @@ info:
     |---|---|
     | 200, 201 | mark the inbox row `stored` |
     | 409, 422, other 4xx | mark the inbox row `failed` and cancel the job (permanent error) |
-    | 5xx, timeout, connection error | retry with backoff |
+    | 401, 403, 408, 429 | retry with backoff: a wrong internal token is configuration that a redeploy fixes |
+    | 5xx, redirect, timeout, connection error | retry with backoff |
+    | a 200 or 201 whose body cannot be read | retry: storing is idempotent, so asking again is safe |
+
+    When the attempts run out the row becomes `dead` (not `failed`): `failed` means the
+    event-store refused the event, `dead` means it could not be delivered.
 
     Responses every route can also return, in the same `Error` format:
     - `401 unauthorized`: missing or invalid token. Unknown routes also answer 401 without a token,

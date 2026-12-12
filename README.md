@@ -81,3 +81,11 @@ retries safe. `timestamp` needs an explicit UTC offset. `source` comes from your
 
 Every error looks like `{"error": {"code": "...", "message": "...", "details": {}}}`, and every
 response carries an `X-Request-Id`.
+
+## What happens after a 202
+
+The event is in the inbox and a background job delivers it to the event-store (Datomic). The
+inbox row goes from `received` to `stored`. If the event-store is down the job retries with
+backoff (10 attempts) and the event waits: nothing is lost. A row ends as `failed` when the
+event-store refuses the event for good (conflict, invalid) and as `dead` when the attempts run
+out.
