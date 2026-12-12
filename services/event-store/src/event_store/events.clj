@@ -2,7 +2,7 @@
   "Writing and reading events. Maps the API shape (contract internal-v1) to the
   Datomic shape and decides the outcome of a PUT."
   (:require [datomic.client.api :as d]
-            [jsonista.core :as json])
+            [event-store.json :as ej])
   (:import (clojure.lang ExceptionInfo)
            (java.time Instant)
            (java.util Date)))
@@ -27,8 +27,8 @@
    :event/entity-id    (:id entity)
    :event/occurred-at  (->inst occurred_at)
    :event/received-at  (->inst received_at)
-   :event/properties   (json/write-value-as-string properties)
-   :event/metadata     (json/write-value-as-string metadata)
+   :event/properties   (ej/->text properties)
+   :event/metadata     (ej/->text metadata)
    :event/payload-hash payload_hash})
 
 (defn- lookup
