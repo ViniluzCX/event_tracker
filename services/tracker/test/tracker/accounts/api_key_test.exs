@@ -139,4 +139,11 @@ defmodule Tracker.Accounts.ApiKeyTest do
       assert "api_keys_source_index" in names
     end
   end
+
+  describe "sha256_of_key/1" do
+    test "is the SHA-256 of the key" do
+      assert ApiKey.sha256_of_key("etk_abc") == :crypto.hash(:sha256, "etk_abc")
+      assert byte_size(ApiKey.sha256_of_key("etk_abc")) == 32
+    end
+  end
 end

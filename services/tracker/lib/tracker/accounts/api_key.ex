@@ -19,6 +19,12 @@ defmodule Tracker.Accounts.ApiKey do
     timestamps(type: :utc_datetime_usec)
   end
 
+  @type t :: %__MODULE__{}
+
+  @doc "The SHA-256 digest that is stored in place of the key."
+  @spec sha256_of_key(String.t()) :: binary()
+  def sha256_of_key(key), do: :crypto.hash(:sha256, key)
+
   @doc "Changeset for a new key. It starts active: `revoked_at` is not cast."
   def changeset(api_key \\ %__MODULE__{}, attrs) do
     api_key
