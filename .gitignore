@@ -1,4 +1,4 @@
-# Segredos locais
+# Local secrets
 .env
 
 # Elixir / Phoenix
@@ -13,10 +13,10 @@ services/event-store/.clj-kondo/.cache/
 services/event-store/.lsp/
 services/event-store/target/
 services/event-store/.nrepl-port
-# Dados do Datomic Local (Fase 2)
+# Datomic Local data (Phase 2)
 services/event-store/data/
 
-# Sistema / editor
+# OS / editor
 .DS_Store
 .idea/
 .vscode/
