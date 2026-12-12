@@ -10,6 +10,8 @@ defmodule TrackerWeb.HealthControllerTest do
   test "unknown route does not leak internal details", %{conn: conn} do
     conn = get(conn, "/api/v1/does-not-exist")
 
-    assert json_response(conn, 404) == %{"errors" => %{"detail" => "Not Found"}}
+    assert json_response(conn, 404) == %{
+             "error" => %{"code" => "not_found", "message" => "route not found", "details" => %{}}
+           }
   end
 end

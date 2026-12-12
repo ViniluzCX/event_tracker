@@ -1,21 +1,40 @@
 defmodule TrackerWeb.ErrorJSON do
   @moduledoc """
-  This module is invoked by your endpoint in case of errors on JSON requests.
+  Errors raised while handling a request, in the API's error shape:
+  `{"error": {"code": ..., "message": ..., "details": {}}}`.
 
-  See config/config.exs.
+  Messages are fixed text: nothing from the exception or the request is repeated.
   """
 
-  # If you want to customize a particular status code,
-  # you may add your own clauses, such as:
-  #
-  # def render("500.json", _assigns) do
-  #   %{errors: %{detail: "Internal Server Error"}}
-  # end
+  def render(template, assigns) do
+    status = status_from_template(template)
+    {code, message} = describe_error(status, Map.get(assigns, :reason))
 
-  # By default, Phoenix returns the status message from
-  # the template name. For example, "404.json" becomes
-  # "Not Found".
-  def render(template, _assigns) do
-    %{errors: %{detail: Phoenix.Controller.status_message_from_template(template)}}
+    %{error: %{code: code, message: message, details: %{}}}
   end
+
+  defp status_from_template(template) do
+    case Integer.parse(template) do
+      {status, ".json"} -> status
+      _other -> 500
+    end
+  end
+
+  defp describe_error(400, %Plug.Parsers.ParseError{}),
+    do: {"invalid_json", "the request body is not valid JSON"}
+
+  defp describe_error(400, _reason), do: {"bad_request", "the request could not be understood"}
+  defp describe_error(404, _reason), do: {"not_found", "route not found"}
+  defp describe_error(406, _reason), do: {"not_acceptable", "only application/json is available"}
+
+  defp describe_error(413, _reason),
+    do: {"payload_too_large", "the request body is larger than the 64 KB limit"}
+
+  defp describe_error(415, _reason),
+    do: {"unsupported_media_type", "the request body must be application/json"}
+
+  defp describe_error(503, _reason),
+    do: {"service_unavailable", "the database is unavailable, try again later"}
+
+  defp describe_error(_status, _reason), do: {"internal_error", "unexpected error"}
 end
