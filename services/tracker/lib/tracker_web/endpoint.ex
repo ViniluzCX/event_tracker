@@ -1,16 +1,6 @@
 defmodule TrackerWeb.Endpoint do
   use Phoenix.Endpoint, otp_app: :tracker
 
-  # The session will be stored in the cookie and signed,
-  # this means its contents can be read but not tampered with.
-  # Set :encryption_salt if you would also like to encrypt it.
-  @session_options [
-    store: :cookie,
-    key: "_tracker_key",
-    signing_salt: "1wbrNesx",
-    same_site: "Lax"
-  ]
-
   # socket "/live", Phoenix.LiveView.Socket,
   #   websocket: [connect_info: [session: @session_options]],
   #   longpoll: [connect_info: [session: @session_options]]
@@ -37,13 +27,7 @@ defmodule TrackerWeb.Endpoint do
   plug Plug.RequestId
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
 
-  plug Plug.Parsers,
-    parsers: [:urlencoded, :multipart, :json],
-    pass: ["*/*"],
-    json_decoder: Phoenix.json_library()
-
-  plug Plug.MethodOverride
+  # Request bodies are read in the router, after the API key is checked.
   plug Plug.Head
-  plug Plug.Session, @session_options
   plug TrackerWeb.Router
 end
