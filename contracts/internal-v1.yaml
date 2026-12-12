@@ -1,0 +1,162 @@
+openapi: 3.1.0
+
+info:
+  title: Event Store internal API
+  version: 1.0.0
+  description: |
+    Internal HTTP contract between the `tracker` (Elixir) and the `event-store` (Clojure).
+    Not exposed to external clients.
+
+    Conventions:
+    - Every route lives under `/internal/v1`.
+    - Authentication: `Authorization: Bearer <internal token>` (except `/health`).
+    - Correlation: send `X-Request-Id` on every call; it is echoed in the response and in logs.
+    - Errors always use the `Error` schema below.
+    - An event is identified by the pair `(source, id)`; its Datomic key is `source:id`.
+
+    How the tracker's Oban worker interprets responses:
+
+    | Response | Worker action |
+    |---|---|
+    | 200, 201 | mark the inbox row `stored` |
+    | 409, 422, other 4xx | mark the inbox row `failed` and cancel the job (permanent error) |
+    | 5xx, timeout, connection error | retry with backoff |
+
+servers:
+  - url: http://localhost:3000
+    description: Local development
+
+security:
+  - internalToken: []
+
+tags:
+  - name: health
+  - name: events
+  - name: entities
+
+paths:
+  /internal/v1/health:
+    get:
+      tags: [health]
+      operationId: getHealth
+      summary: Liveness check
+      description: Public. Returns 200 while the process is up. A later phase also checks Datomic and returns 503 when it is unavailable.
+      security: []
+      responses:
+        "200":
+          description: The service is up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: ok
+                service: event-store
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: Shared secret between tracker and event-store (`INTERNAL_TOKEN`).
+
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: Correlation id propagated through logs.
+      schema:
+        type: string
+        maxLength: 128
+    Source:
+      name: source
+      in: path
+      required: true
+      description: Service that produced the event.
+      schema:
+        $ref: "#/components/schemas/Source"
+    EventId:
+      name: id
+      in: path
+      required: true
+      description: Event id (ULID).
+      schema:
+        $ref: "#/components/schemas/EventId"
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid internal token.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: unauthorized
+              message: missing or invalid internal token
+              details: {}
+    ServiceUnavailable:
+      description: Datomic is unavailable. Retryable.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: datomic_unavailable
+              message: could not reach Datomic
+              details: {}
+    NotFound:
+      description: Resource not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: not_found
+              message: event not found
+              details: {}
+
+  schemas:
+    Health:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        service:
+          type: string
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable code (snake_case).
+            message:
+              type: string
+              description: Human-readable summary. Not meant to be parsed.
+            details:
+              type: object
+              additionalProperties: true
+
+    Source:
+      type: string
+      pattern: "^[a-z0-9._-]{1,64}$"
+      example: payment-service
+
+    EventId:
+      type: string
+      description: ULID (26 characters, Crockford base32).
+      pattern: "^[0-9A-HJKMNP-TV-Z]{26}$"
+      example: 01J9Z3K8M2Q4R6T8V0WXYZ1234
