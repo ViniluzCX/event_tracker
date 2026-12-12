@@ -490,6 +490,7 @@ components:
         event:
           type: string
           description: Event type, such as `payment.completed`.
+          maxLength: 128
           pattern: "^[a-z0-9_]+(\\.[a-z0-9_]+)+$"
         source:
           $ref: "#/components/schemas/Source"
@@ -502,10 +503,15 @@ components:
         properties:
           type: object
           additionalProperties: true
-          description: Free-form event data. Stored as opaque JSON; not filterable in the MVP.
+          description: |
+            Free-form event data. Stored as opaque JSON; not filterable in the MVP.
+            Its serialized JSON text may have at most 4096 characters (Datomic rejects longer
+            strings). Characters are UTF-16 code units, so an emoji counts as 2. Longer values
+            are a `422 invalid_event`, never a retryable error.
         metadata:
           type: object
           additionalProperties: true
+          description: Same 4096-character limit on the serialized JSON as `properties`.
         payload_hash:
           $ref: "#/components/schemas/PayloadHash"
 
