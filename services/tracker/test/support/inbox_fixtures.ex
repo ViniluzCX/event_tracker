@@ -39,6 +39,18 @@ defmodule Tracker.InboxFixtures do
     )
   end
 
+  @doc "Makes the event `:dead`, as if its attempts had run out."
+  def make_dead!(%Event{id: id}) do
+    {:ok, event} =
+      Inbox.update_event_delivery(id, %{
+        status: :dead,
+        attempts: 10,
+        last_error: %{"code" => "datomic_unavailable", "status" => 503}
+      })
+
+    event
+  end
+
   @doc "The jobs of the event, whatever their state."
   def jobs_of(%Event{id: id}), do: Repo.all(jobs_query(id))
 
