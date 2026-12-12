@@ -1,24 +1,240 @@
 (ns event-store.http-test
+  "The HTTP layer against an in-memory Datomic, following the contract's status codes."
   (:require [clojure.test :refer [deftest is testing]]
+            [event-store.events :as events]
+            [event-store.fixtures :as fx]
             [event-store.http :as http]
-            [jsonista.core :as json]))
+            [jsonista.core :as json])
+  (:import (java.io ByteArrayInputStream)))
 
-(defn- call [method uri]
-  ((http/app) {:request-method method :uri uri}))
+(def ^:private token "test-token")
+(def ^:private ulid "01J9Z3K8M2Q4R6T8V0WXYZ1234")
+(def ^:private hash-a (str "sha256:" (apply str (repeat 64 "a"))))
+(def ^:private hash-b (str "sha256:" (apply str (repeat 64 "b"))))
 
-(defn- body-of [response]
+(defn- new-app []
+  (let [conn (fx/conn-with-schema)]
+    {:conn conn :app (http/app {:conn conn :token token})}))
+
+(defn- call
+  [app method uri & {:keys [body query auth headers] :or {auth (str "Bearer " token)}}]
+  (let [raw (cond (nil? body) nil
+                  (string? body) body
+                  :else (json/write-value-as-string body))]
+    (app (cond-> {:request-method method
+                  :uri            uri
+                  :headers        (cond-> (or headers {})
+                                    auth (assoc "authorization" auth))}
+           query (assoc :query-string query)
+           raw   (assoc :body (ByteArrayInputStream. (.getBytes ^String raw "UTF-8")))))))
+
+(defn- json-of [response]
   (json/read-value (:body response) json/keyword-keys-object-mapper))
 
-(deftest health-test
-  (testing "GET /internal/v1/health returns 200 with JSON"
-    (let [response (call :get "/internal/v1/health")]
-      (is (= 200 (:status response)))
-      (is (= "application/json; charset=utf-8"
-             (get-in response [:headers "Content-Type"])))
-      (is (= {:status "ok" :service "event-store"} (body-of response))))))
+(defn- put-body [& {:as overrides}]
+  (fx/api-event (merge {:id ulid :payload_hash hash-a} overrides)))
 
-(deftest not-found-test
-  (testing "unknown route returns 404 in the contract error format"
-    (let [response (call :get "/internal/v1/does-not-exist")]
-      (is (= 404 (:status response)))
-      (is (= "not_found" (get-in (body-of response) [:error :code]))))))
+(defn- put! [app & {:as overrides}]
+  (let [b (apply put-body (mapcat identity overrides))]
+    (call app :put (str "/internal/v1/events/" (:source b) "/" (:id b)) :body b)))
+
+(defn- code-of [response] (get-in (json-of response) [:error :code]))
+
+;; --- health and authentication ----------------------------------------------
+
+(deftest health-test
+  (let [{:keys [app]} (new-app)
+        r (call app :get "/internal/v1/health" :auth nil)]
+    (testing "is public and reports ok"
+      (is (= 200 (:status r)))
+      (is (= {:status "ok" :service "event-store"} (json-of r))))
+    (testing "carries the request id"
+      (is (some? (get-in r [:headers "X-Request-Id"]))))))
+
+(deftest health-reports-unavailable-test
+  (testing "503 when Datomic cannot be queried"
+    (let [r ((http/app {:conn nil :token token})
+             {:request-method :get :uri "/internal/v1/health" :headers {}})]
+      (is (= 503 (:status r)))
+      (is (= "datomic_unavailable" (code-of r))))))
+
+(deftest authentication-test
+  (let [{:keys [app]} (new-app)]
+    (testing "every route except health needs the token"
+      (doseq [[m uri] [[:get "/internal/v1/events"]
+                       [:get "/internal/v1/events/payment-service/x"]
+                       [:put "/internal/v1/events/payment-service/x"]
+                       [:get "/internal/v1/entities/payment/p1/events"]
+                       [:get "/internal/v1/unknown"]]]
+        (let [r (call app m uri :auth nil)]
+          (is (= 401 (:status r)) (str m " " uri))
+          (is (= "unauthorized" (code-of r))))))
+    (testing "a wrong token is rejected"
+      (is (= 401 (:status (call app :get "/internal/v1/events" :auth "Bearer nope")))))))
+
+(deftest request-id-test
+  (let [{:keys [app]} (new-app)]
+    (testing "echoes the caller's id on success and on error"
+      (let [ok  (call app :get "/internal/v1/events" :headers {"x-request-id" "trace-1"})
+            bad (call app :get "/internal/v1/events" :auth nil :headers {"x-request-id" "trace-2"})]
+        (is (= "trace-1" (get-in ok [:headers "X-Request-Id"])))
+        (is (= "trace-2" (get-in bad [:headers "X-Request-Id"])))))))
+
+;; --- PUT ---------------------------------------------------------------------
+
+(deftest put-created-and-retry-test
+  (let [{:keys [app]} (new-app)
+        first* (put! app)
+        retry  (put! app)]
+    (testing "first PUT: 201 created"
+      (is (= 201 (:status first*)))
+      (is (= "created" (:status (json-of first*))))
+      (is (= (str "payment-service:" ulid) (get-in (json-of first*) [:event :key]))))
+    (testing "retry: 200 already_stored with the same stored_at"
+      (is (= 200 (:status retry)))
+      (is (= "already_stored" (:status (json-of retry))))
+      (is (= (get-in (json-of first*) [:event :stored_at])
+             (get-in (json-of retry) [:event :stored_at]))))))
+
+(deftest put-conflict-test
+  (let [{:keys [app]} (new-app)
+        _ (put! app)
+        r (put! app :payload_hash hash-b)]
+    (testing "a different payload for the same key: 409, reporting the stored hash"
+      (is (= 409 (:status r)))
+      (is (= "payload_conflict" (code-of r)))
+      (is (= hash-a (get-in (json-of r) [:error :details :stored_hash]))))
+    (testing "and the stored event is untouched"
+      (is (= hash-a (:payload_hash
+                     (json-of (call app :get (str "/internal/v1/events/payment-service/" ulid)))))))))
+
+(deftest put-invalid-test
+  (let [{:keys [app]} (new-app)]
+    (testing "a body that breaks the contract: 422 with the offending fields"
+      (let [r (put! app :occurred_at "yesterday" :payload_hash "abc")]
+        (is (= 422 (:status r)))
+        (is (= "invalid_event" (code-of r)))
+        (is (= #{"occurred_at" "payload_hash"}
+               (set (map :field (get-in (json-of r) [:error :details :fields])))))))
+    (testing "malformed JSON: 422 on the whole body"
+      (let [r (call app :put (str "/internal/v1/events/payment-service/" ulid) :body "{not json")]
+        (is (= 422 (:status r)))
+        (is (= [{:field "$" :reason "body is not valid JSON"}]
+               (get-in (json-of r) [:error :details :fields])))))
+    (testing "an empty body: 422"
+      (is (= 422 (:status (call app :put (str "/internal/v1/events/payment-service/" ulid))))))
+    (testing "URL and body disagree: 422"
+      (let [r (call app :put "/internal/v1/events/payment-service/01J9Z3K8M2Q4R6T8V0WXYZ9999"
+                    :body (put-body))]
+        (is (= 422 (:status r)))
+        (is (= [{:field "id" :reason "does not match the path"}]
+               (get-in (json-of r) [:error :details :fields])))))
+    (testing "nothing invalid was stored"
+      (is (= [] (:items (json-of (call app :get "/internal/v1/events"))))))))
+
+(deftest put-transient-failure-test
+  (testing "a transient Datomic failure is 503, so the worker retries"
+    (let [{:keys [app]} (new-app)]
+      (with-redefs [events/put-event! (fn [& _] (throw (ex-info "down" {:cognitect.anomalies/category
+                                                                        :cognitect.anomalies/unavailable})))]
+        (let [r (put! app)]
+          (is (= 503 (:status r)))
+          (is (= "datomic_unavailable" (code-of r)))
+          (is (not (re-find #"down" (:body r))) "internal messages are not leaked"))))))
+
+(deftest put-unexpected-failure-test
+  (testing "an unexpected error is 500, not a stack trace"
+    (let [{:keys [app]} (new-app)]
+      (with-redefs [events/put-event! (fn [& _] (throw (RuntimeException. "secret detail")))]
+        (let [r (put! app)]
+          (is (= 500 (:status r)))
+          (is (= "internal_error" (code-of r)))
+          (is (not (re-find #"secret detail" (:body r)))))))))
+
+;; --- GET ---------------------------------------------------------------------
+
+(deftest get-event-test
+  (let [{:keys [app]} (new-app)
+        _ (put! app)
+        r (call app :get (str "/internal/v1/events/payment-service/" ulid))
+        e (json-of r)]
+    (is (= 200 (:status r)))
+    (is (= ulid (:id e)))
+    (is (= {:type "payment" :id "payment-123"} (:entity e)))
+    (is (= {:amount 15000 :currency "BRL"} (:properties e)))
+    (is (string? (:stored_at e)))
+    (testing "unknown event: 404 in the error format"
+      (let [r (call app :get "/internal/v1/events/payment-service/nope")]
+        (is (= 404 (:status r)))
+        (is (= "not_found" (code-of r)))))))
+
+;; --- list and timeline --------------------------------------------------------
+
+(defn- uid
+  "A valid ULID that differs only in its last digits."
+  [n]
+  (format "01J9Z3K8M2Q4R6T8V0WXYZ%04d" n))
+
+(defn- seed! [app]
+  (doseq [[n type at] [[1 "payment.created"   "2026-12-12T10:00:00Z"]
+                       [2 "payment.completed" "2026-12-12T10:10:00Z"]
+                       [3 "payment.created"   "2026-12-12T10:20:00Z"]]]
+    (put! app :id (uid n) :event type :occurred_at at)))
+
+(deftest list-test
+  (let [{:keys [app]} (new-app)
+        _ (seed! app)
+        ids #(map :id (:items (json-of %)))
+        list* #(call app :get "/internal/v1/events" :query %)]
+    (testing "newest first by default"
+      (is (= (map uid [3 2 1]) (ids (list* nil)))))
+    (testing "filters by type and order"
+      (is (= (map uid [1 3]) (ids (list* "type=payment.created&order=asc")))))
+    (testing "from is inclusive, to is exclusive"
+      (is (= (map uid [1 2]) (ids (list* "from=2026-12-12T10:00:00Z&to=2026-12-12T10:20:00Z&order=asc")))))
+    (testing "pages follow next_cursor and the last one has none"
+      (let [p1 (json-of (list* "limit=2"))
+            p2 (json-of (list* (str "limit=2&cursor=" (:next_cursor p1))))]
+        (is (= (map uid [3 2]) (map :id (:items p1))))
+        (is (some? (:next_cursor p1)))
+        (is (= [(uid 1)] (map :id (:items p2))))
+        (is (nil? (:next_cursor p2)))))))
+
+(deftest list-invalid-query-test
+  (let [{:keys [app]} (new-app)
+        r (call app :get "/internal/v1/events"
+                :query "limit=abc&from=yesterday&order=sideways")]
+    (testing "all bad parameters are reported together, as 422 invalid_query"
+      (is (= 422 (:status r)))
+      (is (= "invalid_query" (code-of r)))
+      (is (= #{"limit" "from" "order"}
+             (set (map :field (get-in (json-of r) [:error :details :fields]))))))
+    (testing "limit out of range and a forged cursor are 422 too"
+      (is (= 422 (:status (call app :get "/internal/v1/events" :query "limit=0"))))
+      (is (= 422 (:status (call app :get "/internal/v1/events" :query "limit=201"))))
+      (is (= "invalid_query" (code-of (call app :get "/internal/v1/events" :query "cursor=forged")))))))
+
+(deftest timeline-test
+  (let [{:keys [app]} (new-app)
+        _ (seed! app)
+        r (call app :get "/internal/v1/entities/payment/payment-123/events")]
+    (testing "oldest first by default"
+      (is (= 200 (:status r)))
+      (is (= (map uid [1 2 3]) (map :id (:items (json-of r))))))
+    (testing "an entity without events is an empty page, not 404"
+      (let [r (call app :get "/internal/v1/entities/payment/ghost/events")]
+        (is (= 200 (:status r)))
+        (is (= {:items [] :next_cursor nil} (json-of r)))))))
+
+;; --- routing -----------------------------------------------------------------
+
+(deftest routing-test
+  (let [{:keys [app]} (new-app)]
+    (testing "unknown route: 404 in the error format"
+      (let [r (call app :get "/internal/v1/does-not-exist")]
+        (is (= 404 (:status r)))
+        (is (= "not_found" (code-of r)))))
+    (testing "wrong method: 405 in the error format"
+      (let [r (call app :delete "/internal/v1/events")]
+        (is (= 405 (:status r)))
+        (is (= "method_not_allowed" (code-of r)))))))
