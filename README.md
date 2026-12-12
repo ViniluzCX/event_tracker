@@ -11,3 +11,27 @@ A platform for ingesting, processing, storing and querying events, built with **
 - PostgreSQL: operational state (inbox, jobs, API keys).
 
 The architecture and its decisions are documented in `docs/adr/` (available from `develop`).
+
+## Running it
+
+Everything runs in containers. The only requirement is Docker (or OrbStack).
+
+```bash
+make up        # build and start postgres, event-store and tracker
+make smoke     # check that every service answers
+make test      # run both test suites inside containers
+make logs      # follow the logs
+make down      # stop the stack
+make clean     # stop and delete volumes (data is lost)
+```
+
+`make up` creates `.env` from `.env.example` on first use. The values in the example are for
+local development only; `.env` is ignored by git.
+
+| Service | Reachable at | Notes |
+|---|---|---|
+| tracker | http://localhost:4000/api/v1/health | The only service published to the host |
+| event-store | `http://event-store:3000` (Compose network only) | Internal API, see `contracts/internal-v1.yaml` |
+| postgres | `localhost:5432` | Bound to 127.0.0.1 |
+
+The `tracker` source is mounted into its container, so code changes reload automatically.
