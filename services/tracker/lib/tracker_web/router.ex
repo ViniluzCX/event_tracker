@@ -5,7 +5,9 @@ defmodule TrackerWeb.Router do
     plug :accepts, ["json"]
   end
 
-  scope "/api", TrackerWeb do
+  scope "/api/v1", TrackerWeb do
     pipe_through :api
+
+    get "/health", HealthController, :index
   end
 end
