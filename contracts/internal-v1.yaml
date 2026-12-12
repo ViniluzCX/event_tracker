@@ -22,6 +22,16 @@ info:
     | 409, 422, other 4xx | mark the inbox row `failed` and cancel the job (permanent error) |
     | 5xx, timeout, connection error | retry with backoff |
 
+    Responses every route can also return, in the same `Error` format:
+    - `401 unauthorized`: missing or invalid token. Unknown routes also answer 401 without a token,
+      so unauthenticated callers cannot probe which routes exist.
+    - `405 method_not_allowed`: the route exists but not for that method.
+    - `500 internal_error`: a bug on the event-store side. The message never carries internal details.
+      Treated as retryable by the worker.
+
+    Every response carries `X-Request-Id`: the caller's value when it is 1 to 128 characters of
+    `[A-Za-z0-9._-]`, otherwise a generated one.
+
 servers:
   - url: http://localhost:3000
     description: Local development

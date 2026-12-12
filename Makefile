@@ -32,6 +32,6 @@ smoke:
 	@docker compose exec -T tracker curl -fsS http://event-store:3000/internal/v1/health && echo
 	@echo "smoke test passed"
 
-# Stop everything and delete volumes (Postgres and, later, Datomic data are lost).
+# Stop everything and delete volumes (Postgres and Datomic data are lost).
 clean:
 	docker compose down -v
