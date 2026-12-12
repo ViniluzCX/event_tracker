@@ -1,0 +1,549 @@
+openapi: 3.1.0
+
+info:
+  title: Event Store internal API
+  version: 1.0.0
+  description: |
+    Internal HTTP contract between the `tracker` (Elixir) and the `event-store` (Clojure).
+    Not exposed to external clients.
+
+    Conventions:
+    - Every route lives under `/internal/v1`.
+    - Authentication: `Authorization: Bearer <internal token>` (except `/health`).
+    - Correlation: send `X-Request-Id` on every call; it is echoed in the response and in logs.
+    - Errors always use the `Error` schema below.
+    - An event is identified by the pair `(source, id)`; its Datomic key is `source:id`.
+
+    How the tracker's Oban worker interprets responses:
+
+    | Response | Worker action |
+    |---|---|
+    | 200, 201 | mark the inbox row `stored` |
+    | 409, 422, other 4xx | mark the inbox row `failed` and cancel the job (permanent error) |
+    | 5xx, timeout, connection error | retry with backoff |
+
+servers:
+  - url: http://localhost:3000
+    description: Local development
+
+security:
+  - internalToken: []
+
+tags:
+  - name: health
+  - name: events
+  - name: entities
+
+paths:
+  /internal/v1/health:
+    get:
+      tags: [health]
+      operationId: getHealth
+      summary: Liveness check
+      description: Public. Returns 200 while the process is up. A later phase also checks Datomic and returns 503 when it is unavailable.
+      security: []
+      responses:
+        "200":
+          description: The service is up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: ok
+                service: event-store
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /internal/v1/events/{source}/{id}:
+    put:
+      tags: [events]
+      operationId: putEvent
+      summary: Store an event (idempotent)
+      description: |
+        Stores the event unless its key already exists.
+
+        - Key does not exist: the event is stored and `201` is returned.
+        - Key exists with the same `payload_hash`: nothing is written and `200` is returned.
+          This is what makes retries safe after a timeout or a crash.
+        - Key exists with a different `payload_hash`: `409`. An existing event is never overwritten,
+          even when two PUTs for the same key race (the check is atomic inside the Datomic transaction).
+
+        `received_at` is generated once by the tracker and must be identical on every retry.
+        The `source` and `id` in the path must match the body, otherwise `422`.
+      parameters:
+        - $ref: "#/components/parameters/Source"
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EventInput"
+            example:
+              id: 01J9Z3K8M2Q4R6T8V0WXYZ1234
+              event: payment.completed
+              source: payment-service
+              entity:
+                type: payment
+                id: payment-123
+              occurred_at: "2026-12-12T10:30:00Z"
+              received_at: "2026-12-12T10:30:02Z"
+              properties:
+                amount: 15000
+                currency: BRL
+              metadata:
+                environment: production
+                version: 1.0.0
+              payload_hash: "sha256:8c0b38c00caf1c612f9993c4bd8761dab0fa9ee884d1d17e7f14776147e55e07"
+      responses:
+        "201":
+          description: The event was stored now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PutResult"
+              example:
+                status: created
+                event:
+                  key: "payment-service:01J9Z3K8M2Q4R6T8V0WXYZ1234"
+                  stored_at: "2026-12-12T10:30:07Z"
+        "200":
+          description: The event was already stored with the same payload. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PutResult"
+              example:
+                status: already_stored
+                event:
+                  key: "payment-service:01J9Z3K8M2Q4R6T8V0WXYZ1234"
+                  stored_at: "2026-12-12T10:30:07Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: The key already exists with a different payload. Permanent error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  code: payload_conflict
+                  message: event key already stored with a different payload
+                  details:
+                    stored_hash: "sha256:aa11bb22cc33dd44ee55ff66aa11bb22cc33dd44ee55ff66aa11bb22cc33dd44"
+        "422":
+          description: The body does not match the contract, or does not match the path. Permanent error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  code: invalid_event
+                  message: body does not match the contract
+                  details:
+                    fields:
+                      - field: occurred_at
+                        reason: must be an ISO-8601 UTC timestamp
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+    get:
+      tags: [events]
+      operationId: getEvent
+      summary: Get one event
+      description: |
+        Returns `404` when the event is not in Datomic. The tracker then checks its own inbox
+        to tell the client whether the event is `received`, `failed` or `dead`.
+      parameters:
+        - $ref: "#/components/parameters/Source"
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: The stored event.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventRecord"
+              example:
+                id: 01J9Z3K8M2Q4R6T8V0WXYZ1234
+                event: payment.completed
+                source: payment-service
+                entity:
+                  type: payment
+                  id: payment-123
+                occurred_at: "2026-12-12T10:30:00Z"
+                received_at: "2026-12-12T10:30:02Z"
+                stored_at: "2026-12-12T10:30:07Z"
+                properties:
+                  amount: 15000
+                  currency: BRL
+                metadata:
+                  environment: production
+                  version: 1.0.0
+                payload_hash: "sha256:8c0b38c00caf1c612f9993c4bd8761dab0fa9ee884d1d17e7f14776147e55e07"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /internal/v1/events:
+    get:
+      tags: [events]
+      operationId: listEvents
+      summary: List events with filters
+      description: |
+        Filters combine with AND. `from` is inclusive and `to` is exclusive, both applied to `occurred_at`.
+        Results are ordered by `(occurred_at, key)`, newest first by default.
+      parameters:
+        - name: type
+          in: query
+          description: Exact event type.
+          schema:
+            type: string
+        - name: source
+          in: query
+          schema:
+            $ref: "#/components/schemas/Source"
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Order"
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          $ref: "#/components/responses/EventPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidQuery"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /internal/v1/entities/{type}/{id}/events:
+    get:
+      tags: [entities]
+      operationId: getEntityTimeline
+      summary: Timeline of one entity
+      description: |
+        Events of one entity, ordered by `(occurred_at, key)`; `key` breaks ties.
+        Oldest first by default, which reads as a timeline.
+        An entity with no events returns an empty page, not `404`.
+      parameters:
+        - name: type
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 128
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Order"
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          $ref: "#/components/responses/EventPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidQuery"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: Shared secret between tracker and event-store (`INTERNAL_TOKEN`).
+
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: Correlation id propagated through logs.
+      schema:
+        type: string
+        maxLength: 128
+    Source:
+      name: source
+      in: path
+      required: true
+      description: Service that produced the event.
+      schema:
+        $ref: "#/components/schemas/Source"
+    EventId:
+      name: id
+      in: path
+      required: true
+      description: Event id (ULID).
+      schema:
+        $ref: "#/components/schemas/EventId"
+    From:
+      name: from
+      in: query
+      description: Inclusive lower bound on `occurred_at`.
+      schema:
+        $ref: "#/components/schemas/Timestamp"
+    To:
+      name: to
+      in: query
+      description: Exclusive upper bound on `occurred_at`.
+      schema:
+        $ref: "#/components/schemas/Timestamp"
+    Limit:
+      name: limit
+      in: query
+      description: Page size.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque value taken from `next_cursor` of the previous page. Callers must not parse it.
+      schema:
+        type: string
+        maxLength: 512
+    Order:
+      name: order
+      in: query
+      description: Sort direction. Defaults to `desc` on the list and to `asc` on an entity timeline.
+      schema:
+        type: string
+        enum: [asc, desc]
+
+  responses:
+    EventPage:
+      description: A page of events. `next_cursor` is `null` on the last page.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/EventPage"
+          example:
+            items:
+              - id: 01J9Z3K8M2Q4R6T8V0WXYZ1234
+                event: payment.created
+                source: payment-service
+                entity:
+                  type: payment
+                  id: payment-123
+                occurred_at: "2026-12-12T10:00:00Z"
+                received_at: "2026-12-12T10:00:01Z"
+                stored_at: "2026-12-12T10:00:03Z"
+                properties:
+                  amount: 15000
+                  currency: BRL
+                metadata:
+                  environment: production
+                payload_hash: "sha256:8c0b38c00caf1c612f9993c4bd8761dab0fa9ee884d1d17e7f14776147e55e07"
+            next_cursor: eyJvIjoiMjAyNi0xMi0xMlQxMDowMDowMFoiLCJrIjoicGF5bWVudC1zZXJ2aWNlOjAxSjlaM0s4TTJRNFI2VDhWMFdYWVoxMjM0In0
+    InvalidQuery:
+      description: Invalid filter, cursor or pagination parameter.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: invalid_query
+              message: invalid query parameters
+              details:
+                fields:
+                  - field: limit
+                    reason: must be between 1 and 200
+    Unauthorized:
+      description: Missing or invalid internal token.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: unauthorized
+              message: missing or invalid internal token
+              details: {}
+    ServiceUnavailable:
+      description: Datomic is unavailable. Retryable.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: datomic_unavailable
+              message: could not reach Datomic
+              details: {}
+    NotFound:
+      description: Resource not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: not_found
+              message: event not found
+              details: {}
+
+  schemas:
+    Health:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        service:
+          type: string
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable code (snake_case).
+            message:
+              type: string
+              description: Human-readable summary. Not meant to be parsed.
+            details:
+              type: object
+              additionalProperties: true
+
+    Source:
+      type: string
+      pattern: "^[a-z0-9._-]{1,64}$"
+      example: payment-service
+
+    EventId:
+      type: string
+      description: ULID (26 characters, Crockford base32).
+      pattern: "^[0-9A-HJKMNP-TV-Z]{26}$"
+      example: 01J9Z3K8M2Q4R6T8V0WXYZ1234
+
+    Timestamp:
+      type: string
+      format: date-time
+      description: ISO-8601 timestamp in UTC.
+      example: "2026-12-12T10:30:00Z"
+
+    PayloadHash:
+      type: string
+      description: |
+        SHA-256 of the canonical JSON of the event as sent by the client, computed only by the tracker.
+        The event-store treats it as opaque text and only compares it for equality.
+      pattern: "^sha256:[0-9a-f]{64}$"
+
+    Entity:
+      type: object
+      required: [type, id]
+      properties:
+        type:
+          type: string
+          minLength: 1
+          maxLength: 64
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    EventInput:
+      type: object
+      required: [id, event, source, entity, occurred_at, received_at, properties, metadata, payload_hash]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/EventId"
+        event:
+          type: string
+          description: Event type, such as `payment.completed`.
+          pattern: "^[a-z0-9_]+(\\.[a-z0-9_]+)+$"
+        source:
+          $ref: "#/components/schemas/Source"
+        entity:
+          $ref: "#/components/schemas/Entity"
+        occurred_at:
+          $ref: "#/components/schemas/Timestamp"
+        received_at:
+          $ref: "#/components/schemas/Timestamp"
+        properties:
+          type: object
+          additionalProperties: true
+          description: Free-form event data. Stored as opaque JSON; not filterable in the MVP.
+        metadata:
+          type: object
+          additionalProperties: true
+        payload_hash:
+          $ref: "#/components/schemas/PayloadHash"
+
+    StoredRef:
+      type: object
+      required: [key, stored_at]
+      properties:
+        key:
+          type: string
+          description: "`source:id`"
+          example: "payment-service:01J9Z3K8M2Q4R6T8V0WXYZ1234"
+        stored_at:
+          allOf:
+            - $ref: "#/components/schemas/Timestamp"
+          description: Datomic `tx-instant` of the transaction that stored the event.
+
+    PutResult:
+      type: object
+      required: [status, event]
+      properties:
+        status:
+          type: string
+          enum: [created, already_stored]
+        event:
+          $ref: "#/components/schemas/StoredRef"
+
+    EventRecord:
+      description: A stored event. Same fields as `EventInput`, plus `stored_at`.
+      allOf:
+        - $ref: "#/components/schemas/EventInput"
+        - type: object
+          required: [stored_at]
+          properties:
+            stored_at:
+              allOf:
+                - $ref: "#/components/schemas/Timestamp"
+              description: Datomic `tx-instant` of the transaction that stored the event.
+
+    EventPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventRecord"
+        next_cursor:
+          type: [string, "null"]
+          description: |
+            Opaque cursor for the next page, or `null` on the last page. Internally it carries the
+            `(occurred_at, key)` of the last item, which keeps pagination stable when new events arrive.
