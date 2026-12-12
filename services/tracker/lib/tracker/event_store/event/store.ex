@@ -1,4 +1,4 @@
-defmodule Tracker.EventStore.Event.Put do
+defmodule Tracker.EventStore.Event.Store do
   @moduledoc false
 
   @connect_timeout 5_000

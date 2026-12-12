@@ -66,7 +66,7 @@ defmodule Tracker.Workers.StoreEvent do
     body =
       EventParams.build_event_store_put_body(event.payload, event.payload_hash, event.received_at)
 
-    case EventStore.put_event(body, request_id: request_id(event, job)) do
+    case EventStore.store_event(body, request_id: request_id(event, job)) do
       {:ok, %{stored_at: stored_at}} ->
         record_stored(event, job, stored_at)
 

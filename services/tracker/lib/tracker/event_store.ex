@@ -30,6 +30,6 @@ defmodule Tracker.EventStore do
   `error` is a small map with `"status"` (when there was a response), `"code"` and
   `"message"`. Nothing from the response body beyond that is kept.
   """
-  @spec put_event(map(), keyword()) :: result()
-  def put_event(body, opts \\ []), do: __MODULE__.Event.Put.call(body, opts)
+  @spec store_event(map(), keyword()) :: result()
+  def store_event(body, opts \\ []), do: __MODULE__.Event.Store.call(body, opts)
 end

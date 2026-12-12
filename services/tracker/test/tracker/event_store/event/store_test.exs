@@ -1,4 +1,4 @@
-defmodule Tracker.EventStore.Event.PutTest do
+defmodule Tracker.EventStore.Event.StoreTest do
   use ExUnit.Case, async: true
 
   alias Tracker.EventStore
@@ -44,7 +44,7 @@ defmodule Tracker.EventStore.Event.PutTest do
         conn |> Plug.Conn.put_status(201) |> Req.Test.json(stored_answer())
       end)
 
-      assert {:ok, _} = EventStore.put_event(body())
+      assert {:ok, _} = EventStore.store_event(body())
 
       assert_received {:request, conn, raw}
       assert conn.method == "PUT"
@@ -63,7 +63,7 @@ defmodule Tracker.EventStore.Event.PutTest do
         conn |> Plug.Conn.put_status(201) |> Req.Test.json(stored_answer())
       end)
 
-      EventStore.put_event(body(), request_id: "inbox-abc.123")
+      EventStore.store_event(body(), request_id: "inbox-abc.123")
 
       assert_received {:request_id, ["inbox-abc.123"]}
     end
@@ -76,7 +76,7 @@ defmodule Tracker.EventStore.Event.PutTest do
         conn |> Plug.Conn.put_status(201) |> Req.Test.json(stored_answer())
       end)
 
-      EventStore.put_event(body())
+      EventStore.store_event(body())
 
       assert_received {:request_id, [request_id]}
       # the event-store only echoes ids of 1 to 128 characters of [A-Za-z0-9._-]
@@ -94,7 +94,7 @@ defmodule Tracker.EventStore.Event.PutTest do
         |> Req.Test.json(error_answer("datomic_unavailable", "down"))
       end)
 
-      EventStore.put_event(body())
+      EventStore.store_event(body())
 
       assert_received :called
       refute_received :called
@@ -105,7 +105,7 @@ defmodule Tracker.EventStore.Event.PutTest do
     test "201 is created, with the instant the event-store recorded" do
       stub_answer(201, stored_answer("2026-12-12T10:30:07.123Z"))
 
-      assert {:ok, %{outcome: :created, stored_at: stored_at}} = EventStore.put_event(body())
+      assert {:ok, %{outcome: :created, stored_at: stored_at}} = EventStore.store_event(body())
       assert DateTime.compare(stored_at, ~U[2026-12-12 10:30:07.123Z]) == :eq
     end
 
@@ -113,7 +113,7 @@ defmodule Tracker.EventStore.Event.PutTest do
       stub_answer(200, stored_answer("2026-12-12T10:30:07Z"))
 
       assert {:ok, %{outcome: :already_stored, stored_at: ~U[2026-12-12 10:30:07Z]}} =
-               EventStore.put_event(body())
+               EventStore.store_event(body())
     end
 
     test "a success that cannot be read is retried: storing is idempotent" do
@@ -126,7 +126,7 @@ defmodule Tracker.EventStore.Event.PutTest do
         stub_answer(201, answer)
 
         assert {:error, {:retry, %{"code" => "unexpected_response"}}} =
-                 EventStore.put_event(body())
+                 EventStore.store_event(body())
       end
     end
   end
@@ -138,7 +138,7 @@ defmodule Tracker.EventStore.Event.PutTest do
         error_answer("payload_conflict", "event key already stored with a different payload")
       )
 
-      assert {:error, {:permanent, error}} = EventStore.put_event(body())
+      assert {:error, {:permanent, error}} = EventStore.store_event(body())
 
       assert error == %{
                "status" => 409,
@@ -151,14 +151,14 @@ defmodule Tracker.EventStore.Event.PutTest do
       stub_answer(422, error_answer("invalid_event", "body does not match the contract"))
 
       assert {:error, {:permanent, %{"status" => 422, "code" => "invalid_event"}}} =
-               EventStore.put_event(body())
+               EventStore.store_event(body())
     end
 
     test "any other 4xx: the event-store understood and refused" do
       for status <- [400, 404, 405, 410, 413, 418] do
         stub_answer(status, error_answer("whatever", "no"))
 
-        assert {:error, {:permanent, %{"status" => ^status}}} = EventStore.put_event(body()),
+        assert {:error, {:permanent, %{"status" => ^status}}} = EventStore.store_event(body()),
                "#{status}"
       end
     end
@@ -169,7 +169,7 @@ defmodule Tracker.EventStore.Event.PutTest do
       for status <- [500, 502, 503, 504, 599] do
         stub_answer(status, error_answer("internal_error", "unexpected error"))
 
-        assert {:error, {:retry, %{"status" => ^status}}} = EventStore.put_event(body()),
+        assert {:error, {:retry, %{"status" => ^status}}} = EventStore.store_event(body()),
                "#{status}"
       end
     end
@@ -179,7 +179,7 @@ defmodule Tracker.EventStore.Event.PutTest do
         stub_answer(status, error_answer("unauthorized", "missing or invalid internal token"))
 
         assert {:error, {:retry, %{"status" => ^status, "code" => "unauthorized"}}} =
-                 EventStore.put_event(body())
+                 EventStore.store_event(body())
       end
     end
 
@@ -187,7 +187,7 @@ defmodule Tracker.EventStore.Event.PutTest do
       for status <- [408, 429] do
         stub_answer(status, error_answer("slow_down", "later"))
 
-        assert {:error, {:retry, %{"status" => ^status}}} = EventStore.put_event(body())
+        assert {:error, {:retry, %{"status" => ^status}}} = EventStore.store_event(body())
       end
     end
 
@@ -195,7 +195,7 @@ defmodule Tracker.EventStore.Event.PutTest do
       for status <- [204, 301, 302, 304] do
         stub_answer(status, %{})
 
-        assert {:error, {:retry, %{"status" => ^status}}} = EventStore.put_event(body()),
+        assert {:error, {:retry, %{"status" => ^status}}} = EventStore.store_event(body()),
                "#{status}"
       end
     end
@@ -205,7 +205,7 @@ defmodule Tracker.EventStore.Event.PutTest do
         Req.Test.stub(Tracker.EventStore, &Req.Test.transport_error(&1, reason))
 
         assert {:error, {:retry, %{"code" => "transport_error", "message" => message}}} =
-                 EventStore.put_event(body())
+                 EventStore.store_event(body())
 
         assert is_binary(message) and message != ""
       end
@@ -227,7 +227,7 @@ defmodule Tracker.EventStore.Event.PutTest do
         }
       )
 
-      assert {:error, {:permanent, error}} = EventStore.put_event(body())
+      assert {:error, {:permanent, error}} = EventStore.store_event(body())
 
       assert Map.keys(error) |> Enum.sort() == ["code", "message", "status"]
     end
@@ -235,7 +235,7 @@ defmodule Tracker.EventStore.Event.PutTest do
     test "a long message is cut" do
       stub_answer(422, error_answer("invalid_event", String.duplicate("x", 5_000)))
 
-      assert {:error, {:permanent, %{"message" => message}}} = EventStore.put_event(body())
+      assert {:error, {:permanent, %{"message" => message}}} = EventStore.store_event(body())
       assert String.length(message) == 200
     end
 
@@ -250,7 +250,7 @@ defmodule Tracker.EventStore.Event.PutTest do
         assert {:error,
                 {:retry,
                  %{"status" => 502, "code" => "unexpected_response", "message" => message}}} =
-                 EventStore.put_event(body())
+                 EventStore.store_event(body())
 
         refute message =~ "oops"
       end
@@ -258,11 +258,11 @@ defmodule Tracker.EventStore.Event.PutTest do
 
     test "the internal token never ends up in an error" do
       stub_answer(401, error_answer("unauthorized", "missing or invalid internal token"))
-      assert {:error, {:retry, error}} = EventStore.put_event(body())
+      assert {:error, {:retry, error}} = EventStore.store_event(body())
       refute inspect(error) =~ @token
 
       Req.Test.stub(Tracker.EventStore, &Req.Test.transport_error(&1, :econnrefused))
-      assert {:error, {:retry, error}} = EventStore.put_event(body())
+      assert {:error, {:retry, error}} = EventStore.store_event(body())
       refute inspect(error) =~ @token
     end
   end
