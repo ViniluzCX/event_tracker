@@ -1,4 +1,4 @@
-defmodule Tracker.Inbox.EventsInbox do
+defmodule Tracker.Inbox.Entry do
   @moduledoc """
   A row of `events_inbox`: an event the tracker accepted, waiting to be stored.
 
@@ -14,7 +14,6 @@ defmodule Tracker.Inbox.EventsInbox do
   @primary_key {:id, Ecto.UUID, autogenerate: false, read_after_writes: true}
 
   schema "events_inbox" do
-    field :source, :string
     field :event_id, :string
     field :payload, :map
     field :payload_hash, :string
