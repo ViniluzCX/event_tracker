@@ -1,12 +1,12 @@
 (ns event-store.http
-  "Rotas e middlewares HTTP. Toda rota fica sob /internal/v1 (contrato D10)."
+  "HTTP routes and middlewares. Every route lives under /internal/v1 (contract D10)."
   (:require [event-store.health :as health]
             [jsonista.core :as json]
             [reitit.ring :as ring]))
 
 (defn wrap-json-response
-  "Converte :body (mapa Clojure) em JSON e define o Content-Type.
-  Ignora respostas sem corpo ou que já tenham corpo em texto."
+  "Encodes :body (a Clojure collection) as JSON and sets the Content-Type.
+  Leaves responses without a body, or with a string body, untouched."
   [handler]
   (fn [request]
     (let [response (handler request)
@@ -22,7 +22,7 @@
     ["/health" {:get health/handler}]]])
 
 (defn app
-  "Constrói o handler Ring completo."
+  "Builds the complete Ring handler."
   []
   (-> (ring/ring-handler
        (ring/router routes)
