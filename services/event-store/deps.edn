@@ -5,7 +5,8 @@
   ring/ring-core            {:mvn/version "1.15.6"}
   ring/ring-jetty-adapter   {:mvn/version "1.15.6"}
   metosin/reitit-ring       {:mvn/version "0.11.0"}
-  metosin/jsonista          {:mvn/version "1.0.2"}}
+  metosin/jsonista          {:mvn/version "1.0.2"}
+  com.datomic/local         {:mvn/version "1.0.301"}}
 
  :aliases
  {;; clojure -M:run
