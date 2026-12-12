@@ -15,8 +15,12 @@ defmodule Tracker.Ingestion.Canonical do
     * integers stay integers;
     * a float with an integral value becomes an integer (`1.0`, `1e2` -> `1`, `100`,
       and `-0.0` -> `0`), as long as it is below 2^53, where doubles are exact;
-    * any other float uses the shortest text that reads back as the same number
-      (`0.10` -> `0.1`);
+    * any other float uses the shortest digits that read back as the same number,
+      written like Java's `Double.toString`: plain notation from 10^-3 up to (not
+      including) 10^7 (`0.1`, `123456.5`), scientific otherwise (`1.23456785E7`,
+      `1.0E-7`). The event-store is a Java program and rewrites numbers this way, so
+      the text measured here for the 4096-character limit is the text it will store;
+      with any other style the same document could be a few characters longer there;
     * `nil` is kept: `{"a":null}` is not the same as `{}`;
     * no whitespace; strings escape only what JSON requires.
 
@@ -26,9 +30,10 @@ defmodule Tracker.Ingestion.Canonical do
       different strings and hash differently.
     * If a JSON object repeats a key, the decoder keeps the last one, so that is
       the value that is hashed.
-    * Floats of 2^53 or more are not converted to integers; they keep the short
-      float form (`1.0e300`). This differs from RFC 8785, which this module does
-      not claim to implement.
+    * Floats of 2^53 or more are not converted to integers; they keep the float form
+      (`1.0E300`). Float style follows Java (JDK 19 or later, where `Double.toString`
+      is the shortest representation), not RFC 8785, which this module does not
+      claim to implement.
 
   The numeric rules run on data that already passed schema validation, so
   they only ever touch numbers inside the free-form `properties` and `metadata`.
@@ -87,7 +92,53 @@ defmodule Tracker.Ingestion.Canonical do
     if value == Float.round(value) and abs(value) < @max_exact_integer do
       value |> trunc() |> Integer.to_string()
     else
-      :erlang.float_to_binary(value, [:short])
+      java_double(value)
     end
+  end
+
+  # java.lang.Double.toString: shortest digits, plain notation when
+  # 10^-3 <= |value| < 10^7, otherwise d.dddE<exponent> (no plus sign).
+  defp java_double(value) do
+    sign = if value < 0, do: "-", else: ""
+    {digits, exponent} = shortest_digits(abs(value))
+
+    sign <>
+      if exponent in -3..6//1 do
+        plain(digits, exponent)
+      else
+        scientific(digits, exponent)
+      end
+  end
+
+  # {digits, x} where the value is d1.d2d3... * 10^x and `digits` has no leading or
+  # trailing zeros. Read from Erlang's shortest representation ("123.45", "1.0e-7").
+  defp shortest_digits(value) do
+    [mantissa | rest] = value |> :erlang.float_to_binary([:short]) |> String.split("e")
+    exponent = rest |> List.first("0") |> String.to_integer()
+    [int_part, frac_part] = String.split(mantissa, ".")
+
+    all_digits = int_part <> frac_part
+    leading_zeros = byte_size(all_digits) - byte_size(String.trim_leading(all_digits, "0"))
+    digits = all_digits |> String.trim_leading("0") |> String.trim_trailing("0")
+
+    {digits, byte_size(int_part) - 1 + exponent - leading_zeros}
+  end
+
+  defp plain(digits, exponent) when exponent >= 0 do
+    int_length = exponent + 1
+    padded = String.pad_trailing(digits, int_length, "0")
+    {int_part, frac_part} = String.split_at(padded, int_length)
+
+    int_part <> "." <> if(frac_part == "", do: "0", else: frac_part)
+  end
+
+  defp plain(digits, exponent) do
+    "0." <> String.duplicate("0", -exponent - 1) <> digits
+  end
+
+  defp scientific(digits, exponent) do
+    {first, rest} = String.split_at(digits, 1)
+
+    first <> "." <> if(rest == "", do: "0", else: rest) <> "E" <> Integer.to_string(exponent)
   end
 end

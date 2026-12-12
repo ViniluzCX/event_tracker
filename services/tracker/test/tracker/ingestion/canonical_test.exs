@@ -66,7 +66,7 @@ defmodule Tracker.Ingestion.CanonicalTest do
     test "other floats use the shortest text that reads back identically" do
       assert canonical("[0.10,1.50,0.1e0]") == "[0.1,1.5,0.1]"
       assert canonical("[0.30000000000000004]") == "[0.30000000000000004]"
-      assert canonical("[123456789.123]") == "[123456789.123]"
+      assert canonical("[123456789.123]") == "[1.23456789123E8]"
     end
 
     test "1, 1.0 and 1e0 mean the same value and hash the same" do
@@ -77,12 +77,39 @@ defmodule Tracker.Ingestion.CanonicalTest do
 
     test "integral floats are converted only while doubles are exact (below 2^53)" do
       assert canonical("9007199254740991.0") == "9007199254740991"
-      assert canonical("9007199254740992.0") == "9.007199254740992e15"
-      assert canonical("1e300") == "1.0e300"
+      assert canonical("9007199254740992.0") == "9.007199254740992E15"
+      assert canonical("1e300") == "1.0E300"
+    end
+
+    test "floats are written like Java's Double.toString (the event-store re-serializes them that way)" do
+      # Every expected text below was produced by Double.toString on the JVM.
+      cases = [
+        {"0.1", "0.1"},
+        {"0.001", "0.001"},
+        {"9.99e-4", "9.99E-4"},
+        {"0.000123", "1.23E-4"},
+        {"4.5e-5", "4.5E-5"},
+        {"123456.789", "123456.789"},
+        {"9999999.5", "9999999.5"},
+        {"12345678.5", "1.23456785E7"},
+        {"123456789012.5", "1.234567890125E11"},
+        # integral and below 2^53: an integer, not scientific notation
+        {"1.5e15", "1500000000000000"},
+        # integral but at least 2^53: stays a float, in Java's style
+        {"1.5e16", "1.5E16"},
+        {"3.14159265358979", "3.14159265358979"},
+        {"0.30000000000000004", "0.30000000000000004"},
+        {"-12345678.5", "-1.23456785E7"},
+        {"-0.000123", "-1.23E-4"}
+      ]
+
+      for {input, expected} <- cases do
+        assert canonical(input) == expected, input
+      end
     end
 
     test "tiny and fractional values keep their value" do
-      assert canonical("1e-7") == "1.0e-7"
+      assert canonical("1e-7") == "1.0E-7"
       refute hash_of("0.1") == hash_of("0.2")
     end
   end
