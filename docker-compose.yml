@@ -9,7 +9,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      # Bound to loopback only: the development password must not be reachable from the network.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -18,5 +19,54 @@ services:
       timeout: 3s
       retries: 10
 
+  event-store:
+    build: ./services/event-store
+    restart: unless-stopped
+    environment:
+      EVENT_STORE_PORT: "3000"
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+    # No published ports: only services on the Compose network (the tracker) can reach it.
+    expose:
+      - "3000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/internal/v1/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
+
+  tracker:
+    build: ./services/tracker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      event-store:
+        condition: service_healthy
+    environment:
+      PHX_BIND_ALL: "true"
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      EVENT_STORE_URL: http://event-store:3000
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+    ports:
+      - "127.0.0.1:${TRACKER_PORT:-4000}:4000"
+    volumes:
+      # Source is mounted for code reloading; _build and deps stay in named volumes
+      # because binaries compiled on macOS do not run in the Linux container.
+      - ./services/tracker:/app
+      - tracker_build:/app/_build
+      - tracker_deps:/app/deps
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:4000/api/v1/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 40s
+
 volumes:
   postgres_data:
+  tracker_build:
+  tracker_deps:
