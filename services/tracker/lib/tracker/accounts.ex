@@ -25,6 +25,10 @@ defmodule Tracker.Accounts do
   @spec authenticate_api_key(term()) :: {:ok, ApiKey.t()} | :error
   defdelegate authenticate_api_key(key), to: ApiKey.Authenticate, as: :call
 
+  @doc "The key with this id, revoked or not, or `{:error, :not_found}` (also for a malformed id)."
+  @spec get_api_key(term()) :: {:ok, ApiKey.t()} | {:error, :not_found}
+  defdelegate get_api_key(id), to: ApiKey.Get, as: :call
+
   @doc """
   Revokes a key by id. Revoking a key that is already revoked keeps its original
   `revoked_at`. Returns `{:error, :not_found}` for an unknown id.
