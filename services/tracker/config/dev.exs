@@ -29,7 +29,9 @@ config :tracker, TrackerWeb.Endpoint,
   ],
   check_origin: false,
   code_reloader: true,
-  debug_errors: true,
+  # The debug page replaces the API's JSON errors with HTML. Compose turns it off so the
+  # containers answer exactly as the API does.
+  debug_errors: System.get_env("PHX_DEBUG_ERRORS", "true") == "true",
   # FAKE value, for local development only. Override with SECRET_KEY_BASE.
   secret_key_base:
     System.get_env("SECRET_KEY_BASE") || String.duplicate("dev-only-not-a-secret-", 4),

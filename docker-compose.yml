@@ -50,6 +50,7 @@ services:
         condition: service_healthy
     environment:
       PHX_BIND_ALL: "true"
+      PHX_DEBUG_ERRORS: "false"
       POSTGRES_HOST: postgres
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
