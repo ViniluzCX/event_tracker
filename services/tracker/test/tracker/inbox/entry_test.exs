@@ -101,13 +101,76 @@ defmodule Tracker.Inbox.EntryTest do
     end
   end
 
+  describe "status is a native Postgres enum" do
+    test "the column has the enum type, not text" do
+      %{rows: [[type]]} =
+        sql!("""
+        SELECT udt_name FROM information_schema.columns
+        WHERE table_name = 'events_inbox' AND column_name = 'status'
+        """)
+
+      assert type == "events_inbox_status"
+    end
+
+    test "its labels are exactly the statuses the schema knows, in lifecycle order" do
+      %{rows: [[labels]]} = sql!("SELECT enum_range(NULL::events_inbox_status)::text[]")
+
+      assert labels == Enum.map(Entry.statuses(), &Atom.to_string/1)
+    end
+
+    test "the default is received" do
+      %{rows: [[default]]} =
+        sql!("""
+        SELECT column_default FROM information_schema.columns
+        WHERE table_name = 'events_inbox' AND column_name = 'status'
+        """)
+
+      assert default =~ "'received'::events_inbox_status"
+    end
+
+    test "every status survives a round trip through Ecto" do
+      for status <- Entry.statuses() do
+        entry =
+          insert!(%{
+            event_id:
+              "01J9Z3K8M2Q4R6T8V0WXYZ#{status |> Atom.to_string() |> String.slice(0, 4) |> String.upcase()}"
+          })
+
+        stored_at = if status == :stored, do: DateTime.utc_now(), else: nil
+
+        Entry
+        |> Repo.get!(entry.id)
+        |> Ecto.Changeset.change(status: status, stored_at: stored_at)
+        |> Repo.update!()
+
+        assert Repo.get!(Entry, entry.id).status == status
+      end
+    end
+
+    test "the enum rejects what is not a status, whatever the casing or spacing" do
+      for bad <- ["Received", "RECEIVED", " received", "received ", "done", ""] do
+        assert_raise Postgrex.Error, ~r/invalid input value for enum/, fn ->
+          sql!("UPDATE events_inbox SET status = $1", [bad])
+        end
+      end
+    end
+
+    test "a status is not a text: comparing with an unknown label fails loudly" do
+      insert!()
+
+      assert_raise Postgrex.Error, ~r/invalid input value for enum/, fn ->
+        sql!("SELECT * FROM events_inbox WHERE status = 'typo'")
+      end
+    end
+  end
+
   describe "database constraints (they hold even if application code is wrong)" do
     setup do
       %{entry: insert!()}
     end
 
     test "status must be a known one" do
-      assert_raise Postgrex.Error, ~r/status_is_known/, fn ->
+      assert_raise Postgrex.Error, ~r/invalid input value for enum events_inbox_status/, fn ->
         sql!("UPDATE events_inbox SET status = 'bogus'")
       end
     end
@@ -200,7 +263,7 @@ defmodule Tracker.Inbox.EntryTest do
         (source, event_id, payload, payload_hash, received_at, status, stored_at, inserted_at, updated_at)
       SELECT 'svc', 'id-' || n, '{}', 'sha256:' || repeat('a', 64),
              now() - (n || ' seconds')::interval,
-             CASE WHEN n % 100 = 0 THEN 'received' ELSE 'stored' END,
+             (CASE WHEN n % 100 = 0 THEN 'received' ELSE 'stored' END)::events_inbox_status,
              CASE WHEN n % 100 = 0 THEN NULL ELSE now() END,
              now(), now()
       FROM generate_series(1, 5000) AS n
