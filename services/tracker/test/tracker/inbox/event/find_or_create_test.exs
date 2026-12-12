@@ -1,4 +1,4 @@
-defmodule Tracker.InboxTest do
+defmodule Tracker.Inbox.Event.FindOrCreateTest do
   use Tracker.DataCase, async: true
   use Oban.Testing, repo: Tracker.Repo
 
@@ -28,11 +28,11 @@ defmodule Tracker.InboxTest do
 
   defp enqueued_store_jobs, do: all_enqueued(worker: StoreEvent)
 
-  describe "a new event" do
-    test "is accepted: a row in the inbox and a queued job" do
+  describe "an event that is not in the inbox yet" do
+    test "is created: a row in the inbox and a queued job" do
       parsed = valid_parsed_event()
 
-      assert {:accepted, row} = Inbox.insert_event_and_enqueue_job(parsed)
+      assert {:created, row} = Inbox.find_or_create_event(parsed)
 
       assert row.status == :received
       assert row.attempts == 0
@@ -44,7 +44,7 @@ defmodule Tracker.InboxTest do
     end
 
     test "queues exactly one job, carrying only the inbox id" do
-      {:accepted, row} = Inbox.insert_event_and_enqueue_job(valid_parsed_event())
+      {:created, row} = Inbox.find_or_create_event(valid_parsed_event())
 
       assert [job] = enqueued_store_jobs()
       assert job.args == %{"inbox_id" => row.id}
@@ -65,7 +65,7 @@ defmodule Tracker.InboxTest do
           "payment-service"
         )
 
-      {:accepted, row} = Inbox.insert_event_and_enqueue_job(parsed)
+      {:created, row} = Inbox.find_or_create_event(parsed)
 
       assert parsed.id_generated
       assert row.event_id == parsed.event["id"]
@@ -74,8 +74,8 @@ defmodule Tracker.InboxTest do
     end
 
     test "received_at is kept in milliseconds, as the event-store keeps it" do
-      {:accepted, row} =
-        Inbox.insert_event_and_enqueue_job(valid_parsed_event(), ~U[2026-12-12 10:30:02.456789Z])
+      {:created, row} =
+        Inbox.find_or_create_event(valid_parsed_event(), ~U[2026-12-12 10:30:02.456789Z])
 
       row = Repo.reload!(row)
 
@@ -87,21 +87,17 @@ defmodule Tracker.InboxTest do
 
     test "received_at defaults to now" do
       before = DateTime.utc_now()
-      {:accepted, row} = Inbox.insert_event_and_enqueue_job(valid_parsed_event())
+      {:created, row} = Inbox.find_or_create_event(valid_parsed_event())
 
       assert DateTime.diff(row.received_at, before, :millisecond) in -5..5_000
     end
 
     test "different events each get their own row and job" do
-      {:accepted, a} =
-        Inbox.insert_event_and_enqueue_job(
-          valid_parsed_event(%{"id" => "01J9Z3K8M2Q4R6T8V0WXYZ0001"})
-        )
+      {:created, a} =
+        Inbox.find_or_create_event(valid_parsed_event(%{"id" => "01J9Z3K8M2Q4R6T8V0WXYZ0001"}))
 
-      {:accepted, b} =
-        Inbox.insert_event_and_enqueue_job(
-          valid_parsed_event(%{"id" => "01J9Z3K8M2Q4R6T8V0WXYZ0002"})
-        )
+      {:created, b} =
+        Inbox.find_or_create_event(valid_parsed_event(%{"id" => "01J9Z3K8M2Q4R6T8V0WXYZ0002"}))
 
       assert a.id != b.id
       assert Repo.aggregate(Event, :count) == 2
@@ -111,23 +107,23 @@ defmodule Tracker.InboxTest do
     end
 
     test "the same event id from another source is another event" do
-      {:accepted, _} =
-        Inbox.insert_event_and_enqueue_job(valid_parsed_event(%{}, "payment-service"))
+      {:created, _} =
+        Inbox.find_or_create_event(valid_parsed_event(%{}, "payment-service"))
 
-      {:accepted, _} = Inbox.insert_event_and_enqueue_job(valid_parsed_event(%{}, "user-service"))
+      {:created, _} = Inbox.find_or_create_event(valid_parsed_event(%{}, "user-service"))
 
       assert Repo.aggregate(Event, :count) == 2
       assert length(enqueued_store_jobs()) == 2
     end
   end
 
-  describe "the same event again" do
-    test "is a duplicate: nothing new is written and the original row comes back" do
-      {:accepted, first} =
-        Inbox.insert_event_and_enqueue_job(valid_parsed_event(), ~U[2026-12-12 10:30:02.000Z])
+  describe "an event that is already there" do
+    test "is found: nothing new is written and the original row comes back" do
+      {:created, first} =
+        Inbox.find_or_create_event(valid_parsed_event(), ~U[2026-12-12 10:30:02.000Z])
 
-      {:duplicate, again} =
-        Inbox.insert_event_and_enqueue_job(valid_parsed_event(), ~U[2026-12-12 10:45:00.000Z])
+      {:found, again} =
+        Inbox.find_or_create_event(valid_parsed_event(), ~U[2026-12-12 10:45:00.000Z])
 
       assert again.id == first.id
       assert Repo.aggregate(Event, :count) == 1
@@ -135,42 +131,42 @@ defmodule Tracker.InboxTest do
     end
 
     test "keeps the original received_at, so a retry never moves it" do
-      {:accepted, first} =
-        Inbox.insert_event_and_enqueue_job(valid_parsed_event(), ~U[2026-12-12 10:30:02.000Z])
+      {:created, first} =
+        Inbox.find_or_create_event(valid_parsed_event(), ~U[2026-12-12 10:30:02.000Z])
 
-      {:duplicate, again} =
-        Inbox.insert_event_and_enqueue_job(valid_parsed_event(), ~U[2026-12-12 11:00:00.000Z])
+      {:found, again} =
+        Inbox.find_or_create_event(valid_parsed_event(), ~U[2026-12-12 11:00:00.000Z])
 
       assert DateTime.compare(again.received_at, first.received_at) == :eq
     end
 
     test "reports the row's current status" do
-      {:accepted, first} = Inbox.insert_event_and_enqueue_job(valid_parsed_event())
+      {:created, first} = Inbox.find_or_create_event(valid_parsed_event())
 
       first
       |> Ecto.Changeset.change(status: :stored, stored_at: DateTime.utc_now())
       |> Repo.update!()
 
-      assert {:duplicate, %{status: :stored}} =
-               Inbox.insert_event_and_enqueue_job(valid_parsed_event())
+      assert {:found, %{status: :stored}} =
+               Inbox.find_or_create_event(valid_parsed_event())
 
       Repo.update_all(Event, set: [status: :dead, stored_at: nil])
 
-      assert {:duplicate, %{status: :dead}} =
-               Inbox.insert_event_and_enqueue_job(valid_parsed_event())
+      assert {:found, %{status: :dead}} =
+               Inbox.find_or_create_event(valid_parsed_event())
     end
 
     test "is recognized however the client wrote it" do
-      {:accepted, _} =
-        Inbox.insert_event_and_enqueue_job(
+      {:created, _} =
+        Inbox.find_or_create_event(
           valid_parsed_event(%{
             "timestamp" => "2026-12-12T10:30:00Z",
             "properties" => %{"a" => 1.0}
           })
         )
 
-      assert {:duplicate, _} =
-               Inbox.insert_event_and_enqueue_job(
+      assert {:found, _} =
+               Inbox.find_or_create_event(
                  valid_parsed_event(%{
                    "timestamp" => "2026-12-12T07:30:00-03:00",
                    "properties" => %{"a" => 1}
@@ -181,10 +177,10 @@ defmodule Tracker.InboxTest do
 
   describe "the same id with another payload" do
     test "is a conflict, and the stored event is untouched" do
-      {:accepted, first} = Inbox.insert_event_and_enqueue_job(valid_parsed_event())
+      {:created, first} = Inbox.find_or_create_event(valid_parsed_event())
 
       assert {:conflict, existing} =
-               Inbox.insert_event_and_enqueue_job(
+               Inbox.find_or_create_event(
                  valid_parsed_event(%{"properties" => %{"amount" => 99}})
                )
 
@@ -196,22 +192,22 @@ defmodule Tracker.InboxTest do
     end
 
     test "a different timestamp alone is enough to be a conflict" do
-      {:accepted, _} = Inbox.insert_event_and_enqueue_job(valid_parsed_event())
+      {:created, _} = Inbox.find_or_create_event(valid_parsed_event())
 
       assert {:conflict, _} =
-               Inbox.insert_event_and_enqueue_job(
+               Inbox.find_or_create_event(
                  valid_parsed_event(%{"timestamp" => "2026-12-12T10:30:00.001Z"})
                )
     end
   end
 
-  describe "atomicity: an accepted event always has its job" do
+  describe "atomicity: a created event always has its job" do
     test "if the job cannot be queued, the row is not kept either" do
       # DDL is transactional in Postgres, and rolled back with the test's own transaction.
       Repo.query!("ALTER TABLE oban_jobs RENAME TO oban_jobs_gone")
 
       assert_raise Postgrex.Error, ~r/oban_jobs/, fn ->
-        Inbox.insert_event_and_enqueue_job(valid_parsed_event())
+        Inbox.find_or_create_event(valid_parsed_event())
       end
 
       assert Repo.aggregate(Event, :count) == 0
@@ -221,14 +217,14 @@ defmodule Tracker.InboxTest do
       Repo.query!("ALTER TABLE oban_jobs RENAME TO oban_jobs_gone")
 
       assert_raise Postgrex.Error, fn ->
-        Inbox.insert_event_and_enqueue_job(valid_parsed_event())
+        Inbox.find_or_create_event(valid_parsed_event())
       end
 
       assert Repo.aggregate(Event, :count) == 0
 
       Repo.query!("ALTER TABLE oban_jobs_gone RENAME TO oban_jobs")
 
-      assert {:accepted, row} = Inbox.insert_event_and_enqueue_job(valid_parsed_event())
+      assert {:created, row} = Inbox.find_or_create_event(valid_parsed_event())
       assert [%{args: %{"inbox_id" => id}}] = enqueued_store_jobs()
       assert id == row.id
     end
@@ -236,7 +232,7 @@ defmodule Tracker.InboxTest do
     test "every row has exactly one job" do
       for n <- 1..5,
           do:
-            Inbox.insert_event_and_enqueue_job(
+            Inbox.find_or_create_event(
               valid_parsed_event(%{"id" => "01J9Z3K8M2Q4R6T8V0WXYZ000#{n}"})
             )
 

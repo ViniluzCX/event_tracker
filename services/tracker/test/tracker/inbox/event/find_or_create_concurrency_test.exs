@@ -1,4 +1,4 @@
-defmodule Tracker.InboxConcurrencyTest do
+defmodule Tracker.Inbox.Event.FindOrCreateConcurrencyTest do
   @moduledoc """
   Real races between requests. The SQL sandbox runs a test on one shared connection,
   which would serialize everything and prove nothing, so here the sandbox is off:
@@ -62,14 +62,14 @@ defmodule Tracker.InboxConcurrencyTest do
     count_rows(from j in Oban.Job, where: fragment("?->>'inbox_id' = ?", j.args, ^inbox_id))
   end
 
-  test "many identical requests at once: one row, one job, one accepted" do
+  test "many identical requests at once: one row, one job, one created" do
     ulid = "01J9Z3K8M2Q4R6T8V0WXYZ0001"
     parsed = valid_parsed_event(ulid)
 
-    results = run_concurrently(1..100, fn _ -> Inbox.insert_event_and_enqueue_job(parsed) end)
+    results = run_concurrently(1..100, fn _ -> Inbox.find_or_create_event(parsed) end)
 
-    assert Enum.count(results, &match?({:accepted, _}, &1)) == 1
-    assert Enum.count(results, &match?({:duplicate, _}, &1)) == 99
+    assert Enum.count(results, &match?({:created, _}, &1)) == 1
+    assert Enum.count(results, &match?({:found, _}, &1)) == 99
 
     [row] = Repo.all(from e in Event, where: e.source == ^@source)
     assert row.status == :received
@@ -85,10 +85,10 @@ defmodule Tracker.InboxConcurrencyTest do
 
     inputs = for id <- ids, _ <- 1..@workers, do: valid_parsed_event(id)
 
-    results = run_concurrently(inputs, &Inbox.insert_event_and_enqueue_job/1)
+    results = run_concurrently(inputs, &Inbox.find_or_create_event/1)
 
     assert length(results) == 10 * @workers
-    assert Enum.count(results, &match?({:accepted, _}, &1)) == 10
+    assert Enum.count(results, &match?({:created, _}, &1)) == 10
 
     assert count_rows(from e in Event, where: e.source == ^@source) == 10
     assert count_rows(Oban.Job) == 10
@@ -106,10 +106,10 @@ defmodule Tracker.InboxConcurrencyTest do
     results =
       1..100
       |> run_concurrently(fn n ->
-        Inbox.insert_event_and_enqueue_job(if rem(n, 2) == 0, do: a, else: b)
+        Inbox.find_or_create_event(if rem(n, 2) == 0, do: a, else: b)
       end)
 
-    assert Enum.count(results, &match?({:accepted, _}, &1)) == 1
+    assert Enum.count(results, &match?({:created, _}, &1)) == 1
 
     [row] = Repo.all(from e in Event, where: e.source == ^@source)
     winner_hash = row.payload_hash
@@ -120,8 +120,8 @@ defmodule Tracker.InboxConcurrencyTest do
     end
 
     assert Enum.all?(results, fn
-             {:accepted, _} -> true
-             {:duplicate, entry} -> entry.payload_hash == winner_hash
+             {:created, _} -> true
+             {:found, entry} -> entry.payload_hash == winner_hash
              {:conflict, entry} -> entry.payload_hash == winner_hash
            end)
 
