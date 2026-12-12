@@ -18,7 +18,7 @@ logs:
 test: test-event-store test-tracker
 
 test-event-store: .env
-	docker compose run --rm --no-deps event-store clojure -M:test
+	docker compose run --build --rm --no-deps event-store clojure -M:test
 
 test-tracker: .env
 	docker compose run --rm -e MIX_ENV=test tracker mix test
