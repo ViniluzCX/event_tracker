@@ -1,58 +1,58 @@
-# ADR 0001 — Arquitetura geral do Event Tracker
+# ADR 0001: Overall architecture of the Event Tracker
 
-- **Status:** aceito
-- **Contexto de leitura:** este documento é autossuficiente. Não depende de nenhum arquivo fora do repositório.
+- **Status:** accepted
+- **Reading note:** this document is self-contained. It does not depend on any file outside the repository.
 
-## Contexto
+## Context
 
-O Event Tracker recebe eventos de outros sistemas, confirma o recebimento apenas quando o evento está guardado de forma confiável, grava-o como fato imutável e permite consultar o histórico e a timeline de cada entidade.
+The Event Tracker receives events from other systems, acknowledges them only once they are safely recorded, stores them as immutable facts, and lets clients query the history and timeline of each entity.
 
-Objetivos do projeto: explorar programação funcional, processamento assíncrono, arquitetura orientada a eventos e persistência temporal, usando Elixir, Clojure e Datomic.
+Project goals: explore functional programming, asynchronous processing, event-driven architecture and temporal persistence, using Elixir, Clojure and Datomic.
 
-## Decisão
+## Decision
 
-Dois serviços independentes, comunicando-se por HTTP/JSON:
+Two independent services communicating over HTTP/JSON:
 
 ```
-Cliente → tracker (Phoenix) → 202
-              │  Postgres: inbox + job Oban (mesma transação)
+Client → tracker (Phoenix) → 202
+              │  Postgres: inbox + Oban job (same transaction)
               ↓
-          Oban worker → event-store (Clojure, HTTP interno) → Datomic Local
+          Oban worker → event-store (Clojure, internal HTTP) → Datomic Local
 ```
 
-| Componente | Responsabilidade |
+| Component | Responsibility |
 |---|---|
-| `tracker` (Elixir/Phoenix) | API pública, autenticação por API key, validação do contrato de ingestão, inbox, Oban, retentativas, estado operacional, monitoramento, proxy das consultas |
-| `event-store` (Clojure) | Modelo de eventos: schema Datomic, tradução evento → transação, consultas Datalog, timeline, paginação. Valida só o contrato interno |
-| Datomic Local | Fatos imutáveis, histórico e consultas temporais |
-| PostgreSQL | Estado operacional: inbox, jobs do Oban, chaves de API |
+| `tracker` (Elixir/Phoenix) | Public API, API key authentication, ingestion contract validation, inbox, Oban, retries, operational state, monitoring, query proxy |
+| `event-store` (Clojure) | Event model: Datomic schema, event → transaction translation, Datalog queries, timeline, pagination. Validates only the internal contract |
+| Datomic Local | Immutable facts, history and temporal queries |
+| PostgreSQL | Operational state: inbox, Oban jobs, API keys |
 
-Regra para não duplicar responsabilidade: o `tracker` decide se um evento é **aceitável**; o `event-store` decide **como ele é representado e consultado**.
+Rule to avoid duplicated responsibility: the `tracker` decides whether an event is **acceptable**; the `event-store` decides **how it is represented and queried**.
 
-## Decisões estruturantes
+## Structural decisions
 
-1. **Inbox + Outbox no Postgres.** A linha da inbox e o job do Oban são inseridos na mesma transação; o `202` só sai após o commit. Evita evento aceito sem job. Um reconciliador periódico reenfileira linhas `received` sem job ativo (estados `available`, `scheduled`, `executing`, `retryable`).
-2. **Idempotência em três camadas:** índice único `(source, event_id)` no Postgres; entrega *at-least-once* do Oban; `:event/key` como `unique identity` no Datomic. Retentativa é sempre segura.
-3. **Três referências temporais:** `occurred-at` (cliente), `received-at` (gerado uma vez no tracker) e `tx-instant` (Datomic).
-4. **`payload_hash` calculado só no Elixir:** SHA-256 sobre JSON canônico (chaves ordenadas recursivamente, arrays preservados, números normalizados após validar o schema). O Clojure o trata como texto opaco.
-5. **Proteção atômica no Datomic:** consulta prévia mais proteção na transação (`:db/cas` ou função de transação), para que dois PUTs concorrentes com hashes diferentes nunca sobrescrevam um evento.
-6. **`properties` como JSON opaco** no MVP; filtro por propriedades fica para depois.
-7. **Datomic Local no MVP,** escrevendo apenas contra a Client API para facilitar migração para Pro.
-8. **Identificadores ULID;** autenticação por API key por fonte (a `source` vem da chave).
-9. **Consulta logo após o `202`:** se o `event-store` não achar o evento, o `tracker` consulta a inbox e informa `received`, `failed` ou `dead`, sem `stored_at`.
+1. **Inbox + Outbox in Postgres.** The inbox row and the Oban job are inserted in the same transaction, and `202` is sent only after the commit. This prevents an accepted event from having no job. A periodic reconciler re-enqueues `received` rows that have no live job (states `available`, `scheduled`, `executing`, `retryable`).
+2. **Idempotency in three layers:** a unique index on `(source, event_id)` in Postgres; at-least-once delivery from Oban; `:event/key` as a `unique identity` in Datomic. Retrying is always safe.
+3. **Three time references:** `occurred-at` (client), `received-at` (generated once by the tracker) and `tx-instant` (Datomic).
+4. **`payload_hash` computed only in Elixir:** SHA-256 over canonical JSON (keys sorted recursively, arrays kept in order, numbers normalized after schema validation). Clojure treats it as opaque text.
+5. **Atomic protection in Datomic:** a lookup before writing, plus protection inside the transaction (`:db/cas` or a transaction function), so two concurrent PUTs with different hashes never overwrite an existing event.
+6. **`properties` as opaque JSON** in the MVP; filtering by properties comes later.
+7. **Datomic Local in the MVP,** using only the Client API to ease a later move to Datomic Pro.
+8. **ULID identifiers;** API key authentication per source (the `source` comes from the key).
+9. **Reads right after a `202`:** if the `event-store` cannot find the event, the `tracker` checks the inbox and reports `received`, `failed` or `dead`, without `stored_at`.
 
-## Contrato interno
+## Internal contract
 
-`/internal/v1/...`, token `Authorization: Bearer`, `X-Request-Id`, erros em `{"error":{"code","message","details"}}`. Especificação em `contracts/internal-v1.yaml`.
+`/internal/v1/...`, `Authorization: Bearer` token, `X-Request-Id`, errors as `{"error":{"code","message","details"}}`. Specification in `contracts/internal-v1.yaml`.
 
-Mapeamento de respostas para o Oban: 200/201 → `stored`; 409/422/outros 4xx → `failed` (cancela); 5xx/timeout/conexão → retry com backoff.
+How responses map to Oban: 200/201 → `stored`; 409/422/other 4xx → `failed` (job cancelled); 5xx/timeout/connection error → retry with backoff.
 
-## Consequências
+## Consequences
 
-- Mais confiabilidade e testabilidade, ao custo de duas aplicações e uma tabela extra (inbox).
-- Datomic Local não escala horizontalmente e não é o caminho oficial de produção; aceito para o MVP.
-- Perda do próprio Postgres não é coberta pela aplicação (depende de backup e `synchronous_commit`).
+- More reliability and testability, at the cost of two applications and an extra table (the inbox).
+- Datomic Local does not scale horizontally and is not the official production path; accepted for the MVP.
+- Loss of Postgres itself is not covered by the application (it depends on backups and `synchronous_commit`).
 
-## Fora do MVP
+## Out of scope for the MVP
 
-Rate limiting, ingestão em lote, projeção de estado da entidade, replay, filtro por propriedades e dashboard.
+Rate limiting, batch ingestion, entity state projection, replay, filtering by properties and a dashboard.

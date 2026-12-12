@@ -1,14 +1,13 @@
 # Event Tracker
 
-Plataforma de ingestão, processamento, armazenamento e consulta de eventos, construída com **Elixir/Phoenix**, **Clojure** e **Datomic**.
+A platform for ingesting, processing, storing and querying events, built with **Elixir/Phoenix**, **Clojure** and **Datomic**.
 
-> Projeto de portfólio em desenvolvimento. O código vive na branch `develop` e chega aqui por Pull Request.
+> Portfolio project under development. Work lives on the `develop` branch and reaches `main` through Pull Requests.
 
-## Visão geral
+## Overview
 
-- `tracker` (Elixir/Phoenix): API pública, validação, inbox e processamento assíncrono com Oban.
-- `event-store` (Clojure): modelo de eventos, transações e consultas Datalog no Datomic.
-- PostgreSQL: estado operacional (inbox, jobs, chaves de API).
+- `tracker` (Elixir/Phoenix): public API, validation, inbox and asynchronous processing with Oban.
+- `event-store` (Clojure): event model, transactions and Datalog queries on Datomic.
+- PostgreSQL: operational state (inbox, jobs, API keys).
 
-A arquitetura e as decisões estão em `docs/adr/` (disponível a partir da `develop`).
-
+The architecture and its decisions are documented in `docs/adr/` (available from `develop`).
