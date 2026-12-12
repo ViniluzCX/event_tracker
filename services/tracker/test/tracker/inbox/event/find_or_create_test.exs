@@ -1,5 +1,8 @@
 defmodule Tracker.Inbox.Event.FindOrCreateTest do
-  use Tracker.DataCase, async: true
+  # Not async: the atomicity tests rename oban_jobs, which holds an exclusive lock on
+  # the table until the test ends. Other tests inserting jobs at the same time would
+  # wait on it, and could deadlock.
+  use Tracker.DataCase, async: false
   use Oban.Testing, repo: Tracker.Repo
 
   alias Tracker.Ingestion.EventParams
