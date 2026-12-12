@@ -34,6 +34,6 @@ defmodule Tracker.MixTasksTest do
     # Tests run Oban in manual mode, but the configured queues are what dev and prod use.
     config = Config.Reader.read!("config/config.exs", env: :dev)[:tracker][Oban]
 
-    assert config[:queues] == [ingestion: 10]
+    assert config[:queues][:ingestion] == 10
   end
 end

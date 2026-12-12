@@ -14,13 +14,15 @@ config :tracker,
 # Configure the endpoint
 config :tracker, Oban,
   repo: Tracker.Repo,
-  queues: [ingestion: 10],
+  queues: [ingestion: 10, maintenance: 1],
   plugins: [
     # Completed, cancelled and discarded jobs are kept for a week. The inbox holds the
     # permanent record of every event, so the jobs themselves can go.
     {Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 7},
     # Gives back jobs that were running when a node died.
-    {Oban.Plugins.Lifeline, rescue_after: :timer.minutes(30)}
+    {Oban.Plugins.Lifeline, rescue_after: :timer.minutes(30)},
+    # Every 5 minutes: queue again the events whose delivery job was lost.
+    {Oban.Plugins.Cron, crontab: [{"*/5 * * * *", Tracker.Workers.RequeueStuckEvents}]}
   ]
 
 config :tracker, TrackerWeb.Endpoint,

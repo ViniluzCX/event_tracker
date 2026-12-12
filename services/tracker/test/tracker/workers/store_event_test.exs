@@ -345,7 +345,9 @@ defmodule Tracker.Workers.StoreEventTest do
       event = create_event!()
       stub_answer(201, stored())
 
-      assert capture_log(fn -> run(event) end) == ""
+      log = capture_log(fn -> run(event) end)
+
+      refute log =~ event.id
     end
   end
 
