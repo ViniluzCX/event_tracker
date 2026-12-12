@@ -73,3 +73,29 @@
       (is (every? #(= stored (:stored-hash %)) (:conflict by))
           "every conflict reports the hash that actually won")
       (is (= 40 (count results)) "no PUT failed with an unexpected error"))))
+
+;; --- the limit validation enforces is the one Datomic really has ---------------
+
+(defn- props-of-length [n] {:k (apply str (repeat (- n 8) "x"))})
+
+(deftest largest-allowed-event-is-stored-test
+  (testing "properties of exactly 4096 characters are accepted by Datomic"
+    (let [conn   (fx/conn-with-schema)
+          result (events/put-event! conn (fx/api-event {:properties (props-of-length 4096)}))]
+      (is (= :created (:status result)))
+      (is (= 4096 (count (:event/properties
+                          (d/pull (d/db conn) [:event/properties] [:event/key key*])))))))
+
+  (testing "so are 2044 emoji, which are 4096 UTF-16 characters"
+    (let [conn (fx/conn-with-schema)]
+      (is (= :created (:status (events/put-event!
+                                conn (fx/api-event {:properties {:k (apply str (repeat 2044 "😀"))}}))))))))
+
+(deftest datomic-limit-matches-validation-test
+  (testing "if Datomic ever changes its limit, this fails and the validation must follow"
+    (let [conn (fx/conn-with-schema)
+          raw  (fn [n] (d/transact conn {:tx-data [(assoc (events/->tx-map (fx/api-event))
+                                                           :event/key (str "k" n)
+                                                           :event/properties (apply str (repeat n "a")))]}))]
+      (is (some? (raw 4096)))
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"Item too large" (raw 4097))))))

@@ -52,3 +52,41 @@
          (vec (v/event-errors [1 2 3] "payment-service" ulid))))
   (is (= [{:field "$" :reason "body must be a JSON object"}]
          (vec (v/event-errors nil "payment-service" ulid)))))
+
+;; --- size limits (Datomic rejects strings over 4096 characters) --------------
+
+(defn- props-of-length
+  "A properties map whose serialized JSON is exactly `n` characters:
+  {\"k\":\"xxx\"} is 8 characters of structure plus the value."
+  [n]
+  {:k (apply str (repeat (- n 8) "x"))})
+
+(deftest size-limit-test
+  (testing "exactly 4096 serialized characters is accepted, 4097 is not"
+    (is (empty? (errors (valid-event :properties (props-of-length 4096)))))
+    (is (= #{"properties"} (fields (valid-event :properties (props-of-length 4097))))))
+
+  (testing "the same limit applies to metadata"
+    (is (empty? (errors (valid-event :metadata (props-of-length 4096)))))
+    (is (= #{"metadata"} (fields (valid-event :metadata (props-of-length 4097))))))
+
+  (testing "the reason says how big it is"
+    (is (re-find #"at most 4096 characters \(is 4097\)"
+                 (:reason (first (errors (valid-event :properties (props-of-length 4097))))))))
+
+  (testing "characters are UTF-16 units, as Datomic counts them: an emoji is 2"
+    (let [emoji-props (fn [n] {:k (apply str (repeat n "😀"))})]
+      ;; {"k":" + "} = 8 characters, so 2044 emoji = 4088 + 8 = 4096
+      (is (empty? (errors (valid-event :properties (emoji-props 2044)))))
+      (is (= #{"properties"} (fields (valid-event :properties (emoji-props 2045)))))))
+
+  (testing "both fields can be reported at once"
+    (is (= #{"properties" "metadata"}
+           (fields (valid-event :properties (props-of-length 5000)
+                                :metadata (props-of-length 5000)))))))
+
+(deftest event-type-length-test
+  (testing "an event type may have at most 128 characters"
+    (let [type-of-length (fn [n] (str "a." (apply str (repeat (- n 2) "b"))))]
+      (is (empty? (errors (valid-event :event (type-of-length 128)))))
+      (is (= #{"event"} (fields (valid-event :event (type-of-length 129))))))))

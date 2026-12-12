@@ -238,3 +238,16 @@
       (let [r (call app :delete "/internal/v1/events")]
         (is (= 405 (:status r)))
         (is (= "method_not_allowed" (code-of r)))))))
+
+(deftest put-oversized-payload-test
+  (let [{:keys [app]} (new-app)
+        big {:k (apply str (repeat 5000 "x"))}]
+    (testing "properties over 4096 serialized characters: a permanent 422, never a 500"
+      (let [r (put! app :properties big)]
+        (is (= 422 (:status r)))
+        (is (= "invalid_event" (code-of r)))
+        (is (= ["properties"] (map :field (get-in (json-of r) [:error :details :fields]))))))
+    (testing "the same for metadata"
+      (is (= 422 (:status (put! app :metadata big)))))
+    (testing "nothing was stored"
+      (is (= [] (:items (json-of (call app :get "/internal/v1/events"))))))))
