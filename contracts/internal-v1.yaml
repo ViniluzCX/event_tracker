@@ -55,6 +55,102 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /internal/v1/events/{source}/{id}:
+    put:
+      tags: [events]
+      operationId: putEvent
+      summary: Store an event (idempotent)
+      description: |
+        Stores the event unless its key already exists.
+
+        - Key does not exist: the event is stored and `201` is returned.
+        - Key exists with the same `payload_hash`: nothing is written and `200` is returned.
+          This is what makes retries safe after a timeout or a crash.
+        - Key exists with a different `payload_hash`: `409`. An existing event is never overwritten,
+          even when two PUTs for the same key race (the check is atomic inside the Datomic transaction).
+
+        `received_at` is generated once by the tracker and must be identical on every retry.
+        The `source` and `id` in the path must match the body, otherwise `422`.
+      parameters:
+        - $ref: "#/components/parameters/Source"
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EventInput"
+            example:
+              id: 01J9Z3K8M2Q4R6T8V0WXYZ1234
+              event: payment.completed
+              source: payment-service
+              entity:
+                type: payment
+                id: payment-123
+              occurred_at: "2026-12-12T10:30:00Z"
+              received_at: "2026-12-12T10:30:02Z"
+              properties:
+                amount: 15000
+                currency: BRL
+              metadata:
+                environment: production
+                version: 1.0.0
+              payload_hash: "sha256:8c0b38c00caf1c612f9993c4bd8761dab0fa9ee884d1d17e7f14776147e55e07"
+      responses:
+        "201":
+          description: The event was stored now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PutResult"
+              example:
+                status: created
+                event:
+                  key: "payment-service:01J9Z3K8M2Q4R6T8V0WXYZ1234"
+                  stored_at: "2026-12-12T10:30:07Z"
+        "200":
+          description: The event was already stored with the same payload. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PutResult"
+              example:
+                status: already_stored
+                event:
+                  key: "payment-service:01J9Z3K8M2Q4R6T8V0WXYZ1234"
+                  stored_at: "2026-12-12T10:30:07Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: The key already exists with a different payload. Permanent error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  code: payload_conflict
+                  message: event key already stored with a different payload
+                  details:
+                    stored_hash: "sha256:aa11bb22cc33dd44ee55ff66aa11bb22cc33dd44ee55ff66aa11bb22cc33dd44"
+        "422":
+          description: The body does not match the contract, or does not match the path. Permanent error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  code: invalid_event
+                  message: body does not match the contract
+                  details:
+                    fields:
+                      - field: occurred_at
+                        reason: must be an ISO-8601 UTC timestamp
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
 components:
   securitySchemes:
     internalToken:
@@ -160,3 +256,81 @@ components:
       description: ULID (26 characters, Crockford base32).
       pattern: "^[0-9A-HJKMNP-TV-Z]{26}$"
       example: 01J9Z3K8M2Q4R6T8V0WXYZ1234
+
+    Timestamp:
+      type: string
+      format: date-time
+      description: ISO-8601 timestamp in UTC.
+      example: "2026-12-12T10:30:00Z"
+
+    PayloadHash:
+      type: string
+      description: |
+        SHA-256 of the canonical JSON of the event as sent by the client, computed only by the tracker.
+        The event-store treats it as opaque text and only compares it for equality.
+      pattern: "^sha256:[0-9a-f]{64}$"
+
+    Entity:
+      type: object
+      required: [type, id]
+      properties:
+        type:
+          type: string
+          minLength: 1
+          maxLength: 64
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    EventInput:
+      type: object
+      required: [id, event, source, entity, occurred_at, received_at, properties, metadata, payload_hash]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/EventId"
+        event:
+          type: string
+          description: Event type, such as `payment.completed`.
+          pattern: "^[a-z0-9_]+(\\.[a-z0-9_]+)+$"
+        source:
+          $ref: "#/components/schemas/Source"
+        entity:
+          $ref: "#/components/schemas/Entity"
+        occurred_at:
+          $ref: "#/components/schemas/Timestamp"
+        received_at:
+          $ref: "#/components/schemas/Timestamp"
+        properties:
+          type: object
+          additionalProperties: true
+          description: Free-form event data. Stored as opaque JSON; not filterable in the MVP.
+        metadata:
+          type: object
+          additionalProperties: true
+        payload_hash:
+          $ref: "#/components/schemas/PayloadHash"
+
+    StoredRef:
+      type: object
+      required: [key, stored_at]
+      properties:
+        key:
+          type: string
+          description: "`source:id`"
+          example: "payment-service:01J9Z3K8M2Q4R6T8V0WXYZ1234"
+        stored_at:
+          allOf:
+            - $ref: "#/components/schemas/Timestamp"
+          description: Datomic `tx-instant` of the transaction that stored the event.
+
+    PutResult:
+      type: object
+      required: [status, event]
+      properties:
+        status:
+          type: string
+          enum: [created, already_stored]
+        event:
+          $ref: "#/components/schemas/StoredRef"
