@@ -17,6 +17,9 @@ config :tracker, Tracker.Repo,
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: System.schedulers_online() * 2
 
+# Jobs are inserted into the database but never run by Oban itself.
+config :tracker, Oban, testing: :manual
+
 # We don't run a server during test. If one is required,
 # you can enable the server option below.
 config :tracker, TrackerWeb.Endpoint,

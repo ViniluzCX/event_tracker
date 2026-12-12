@@ -12,6 +12,12 @@ config :tracker,
   generators: [timestamp_type: :utc_datetime]
 
 # Configure the endpoint
+# Oban only enqueues for now: no queue runs jobs until the worker is implemented.
+config :tracker, Oban,
+  repo: Tracker.Repo,
+  queues: false,
+  plugins: false
+
 config :tracker, TrackerWeb.Endpoint,
   url: [host: "localhost"],
   adapter: Bandit.PhoenixAdapter,

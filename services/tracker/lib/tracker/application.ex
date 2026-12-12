@@ -10,6 +10,7 @@ defmodule Tracker.Application do
     children = [
       TrackerWeb.Telemetry,
       Tracker.Repo,
+      {Oban, Application.fetch_env!(:tracker, Oban)},
       {DNSCluster, query: Application.get_env(:tracker, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Tracker.PubSub},
       # Start a worker by calling: Tracker.Worker.start_link(arg)
