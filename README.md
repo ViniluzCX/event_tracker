@@ -89,3 +89,41 @@ inbox row goes from `received` to `stored`. If the event-store is down the job r
 backoff (10 attempts) and the event waits: nothing is lost. A row ends as `failed` when the
 event-store refuses the event for good (conflict, invalid) and as `dead` when the attempts run
 out.
+
+## Reading events back
+
+Every read needs the same API key, and a key reads **only its own service's events**.
+Asking for another `source` is a `403`, not an empty answer.
+
+```bash
+# One event, wherever it is
+curl -H "Authorization: Bearer $KEY" http://localhost:4000/api/v1/events/01J9Z3K8M2Q4R6T8V0WXYZ1234
+
+# Your events, newest first, 50 per page
+curl -H "Authorization: Bearer $KEY" "http://localhost:4000/api/v1/events?type=payment.completed&limit=20"
+
+# The history of one entity, oldest first
+curl -H "Authorization: Bearer $KEY" http://localhost:4000/api/v1/entities/payment/payment-123/timeline
+```
+
+**One event** (`GET /api/v1/events/:id`) always answers `200` when the tracker knows the
+event, and `status` says where it is:
+
+| `status` | Meaning | Extra fields |
+|---|---|---|
+| `stored` | In the event-store. The whole record. | |
+| `received` | Accepted, delivery pending or being retried. | `stored_at: null` |
+| `failed` | The event-store refused it for good. | `last_error` |
+| `dead` | The retries ran out. | `last_error` |
+
+`404` means neither the event-store nor the inbox has it.
+
+**Lists** (`/events`, `/entities/:type/:id/timeline`) take `from` (inclusive), `to`
+(exclusive), `limit` (1 to 200, default 50), `order` (`asc` or `desc`) and `cursor`;
+`/events` also takes `type`. They answer `{"items": [...], "next_cursor": "..."}`; pass
+`next_cursor` back as `cursor` for the next page, and treat it as opaque. It is `null` on
+the last page. A bad parameter is a `422` naming each field. If the event-store cannot
+answer, the tracker says `503` and nothing about why.
+
+To look at what Datomic holds directly, `make up-inspect` publishes the event-store on
+`127.0.0.1:3000` (internal token required).
