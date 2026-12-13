@@ -56,3 +56,8 @@ How responses map to Oban: 200/201 → `stored`; 409/422 and other 4xx → `fail
 ## Out of scope for the MVP
 
 Rate limiting, batch ingestion, entity state projection, replay, filtering by properties and a dashboard.
+
+**Status update.** Three of these were built after the MVP and have their own decision records:
+rate limiting ([ADR 0005](0005-rate-limiting.md)), the entity state, computed on read
+([ADR 0004](0004-time-axes-and-entity-state.md)), and the metrics and a Grafana dashboard. Batch ingestion,
+replay and filtering by properties are still not built.
