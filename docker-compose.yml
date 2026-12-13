@@ -1,0 +1,144 @@
+name: event-tracker
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      # Bound to loopback only: the development password must not be reachable from the network.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  event-store:
+    build: ./services/event-store
+    restart: unless-stopped
+    environment:
+      EVENT_STORE_PORT: "3000"
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+      EVENT_STORE_DATA_DIR: /data
+    # No published ports: only services on the Compose network (the tracker) can reach it.
+    expose:
+      - "3000"
+    volumes:
+      # Datomic Local keeps its files here. One process per directory, so this service
+      # must stay a single replica.
+      - event_store_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/internal/v1/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
+
+  tracker:
+    build: ./services/tracker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      event-store:
+        condition: service_healthy
+    environment:
+      PHX_BIND_ALL: "true"
+      # One JSON object per log line. Remove it to read the logs as text.
+      LOG_FORMAT: json
+      LOG_LEVEL: info
+      PHX_DEBUG_ERRORS: "false"
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      EVENT_STORE_URL: http://event-store:3000
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+      METRICS_PORT: "9568"
+      # How fast one service may call the API (per second, and the burst a bucket holds).
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_WRITE_PER_SECOND: ${RATE_LIMIT_WRITE_PER_SECOND:-50}
+      RATE_LIMIT_WRITE_BURST: ${RATE_LIMIT_WRITE_BURST:-100}
+      RATE_LIMIT_READ_PER_SECOND: ${RATE_LIMIT_READ_PER_SECOND:-10}
+      RATE_LIMIT_READ_BURST: ${RATE_LIMIT_READ_BURST:-20}
+    ports:
+      - "127.0.0.1:${TRACKER_PORT:-4000}:4000"
+    # The metrics are served here and not published: only services on the Compose network
+    # (Prometheus) can read them.
+    expose:
+      - "9568"
+    volumes:
+      # Source is mounted for code reloading; _build and deps stay in named volumes
+      # because binaries compiled on macOS do not run in the Linux container.
+      - ./services/tracker:/app
+      - tracker_build:/app/_build
+      - tracker_deps:/app/deps
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:4000/api/v1/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 40s
+
+  # --- Optional: metrics and a dashboard. `make up-observability` starts them; the default
+  # `make up` does not.
+  prometheus:
+    profiles: ["observability"]
+    image: prom/prometheus:v3.0.1
+    restart: unless-stopped
+    depends_on:
+      tracker:
+        condition: service_healthy
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  grafana:
+    profiles: ["observability"]
+    image: grafana/grafana:11.4.0
+    restart: unless-stopped
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-grafana_dev}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  prometheus_data:
+  grafana_data:
+  postgres_data:
+  event_store_data:
+  tracker_build:
+  tracker_deps:

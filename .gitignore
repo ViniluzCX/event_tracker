@@ -1,0 +1,24 @@
+# Local secrets
+.env
+
+# Elixir / Phoenix
+services/tracker/_build/
+services/tracker/deps/
+services/tracker/*.ez
+services/tracker/erl_crash.dump
+
+# Clojure
+services/event-store/.cpcache/
+services/event-store/.clj-kondo/.cache/
+services/event-store/.lsp/
+services/event-store/target/
+services/event-store/.nrepl-port
+# Datomic Local data (Phase 2)
+services/event-store/data/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+.lsp/
+.clj-kondo/

@@ -1,0 +1,8 @@
+.cpcache
+.clj-kondo
+.lsp
+.nrepl-port
+data
+target
+Dockerfile
+.dockerignore

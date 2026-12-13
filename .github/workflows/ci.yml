@@ -1,0 +1,27 @@
+name: CI
+
+# Runs both test suites the same way a developer does: in the project's containers.
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # event-store (Clojure) tests, then tracker (Elixir) tests against Postgres and the
+      # event-store. `make test` creates .env from .env.example if it is missing.
+      - name: Run both test suites in containers
+        run: make test
+
+      - name: Show the container logs if a step failed
+        if: failure()
+        run: docker compose logs --no-color --tail 200

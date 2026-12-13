@@ -1,0 +1,10 @@
+# Reads the tracker's metrics from the Compose network. The metrics port is not published.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: tracker
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["tracker:9568"]
