@@ -142,9 +142,10 @@
         (validate-and-default-options (merge {:order :desc} opts))))
 
 (defn entity-timeline
-  "Events of one entity. Same opts as list-events except :type/:source; the
-  default order is :asc (oldest first), which reads as a timeline. An entity
-  with no events yields an empty page."
+  "Events of one entity. Same opts as list-events (:type is ignored; :source keeps
+  only that service's events, which is how the tracker scopes a key to its own
+  events); the default order is :asc (oldest first), which reads as a timeline.
+  An entity with no events yields an empty page."
   [db entity-type entity-id opts]
-  (fetch-event-page db {:entity [entity-type entity-id]}
+  (fetch-event-page db (merge {:entity [entity-type entity-id]} (select-keys opts [:source]))
         (validate-and-default-options (merge {:order :asc} opts))))

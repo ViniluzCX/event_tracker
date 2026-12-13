@@ -117,6 +117,25 @@
     (testing "entity type and id are matched together"
       (is (= [] (ids (q/entity-timeline db "user" "p1" {})))))))
 
+(deftest timeline-source-filter-test
+  (let [conn (fx/conn-with-schema)
+        put! (partial fx/put! conn)
+        _    (do (put! {:id "a1" :occurred_at "2026-12-12T10:00:00Z" :entity {:type "payment" :id "p1"}})
+                 (put! {:id "b1" :source "other-service" :occurred_at "2026-12-12T10:01:00Z"
+                        :entity {:type "payment" :id "p1"}})
+                 (put! {:id "a2" :occurred_at "2026-12-12T10:02:00Z" :entity {:type "payment" :id "p1"}})
+                 (put! {:id "a3" :occurred_at "2026-12-12T10:03:00Z" :entity {:type "payment" :id "p1"}}))
+        db   (d/db conn)]
+    (testing "without :source the timeline has every service's events"
+      (is (= ["a1" "b1" "a2" "a3"] (ids (q/entity-timeline db "payment" "p1" {})))))
+    (testing "with :source only that service's events"
+      (is (= ["a1" "a2" "a3"] (ids (q/entity-timeline db "payment" "p1" {:source "payment-service"}))))
+      (is (= ["b1"] (ids (q/entity-timeline db "payment" "p1" {:source "other-service"}))))
+      (is (= [] (ids (q/entity-timeline db "payment" "p1" {:source "nobody"})))))
+    (testing "pages are full: the filter applies before paging, not after"
+      (is (= [["a1" "a2"] ["a3"]]
+             (all-pages #(q/entity-timeline db "payment" "p1" {:source "payment-service" :limit 2 :cursor %})))))))
+
 (deftest invalid-input-test
   (let [db (d/db (seed!))]
     (testing "a cursor that is not ours"

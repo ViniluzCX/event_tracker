@@ -57,7 +57,9 @@
         (is (= ["B" "A"] (mapv :id all))))
 
       (testing "arrival order (stored_at) puts it last"
-        (is (= ["A" "B"] (mapv :id (sort-by :stored_at all)))))
+        ;; Compare instants, not strings: Instant/toString drops a zero fraction ("...:25Z"),
+        ;; and as text "Z" sorts after "." so the order would depend on the millisecond.
+        (is (= ["A" "B"] (mapv :id (sort-by #(java.time.Instant/parse (:stored_at %)) all)))))
 
       (testing "what the system knew before it arrived does not include it"
         (is (= ["A"] (ids (q/list-events (tt/known-at db t1) {:order :asc}))))))))
