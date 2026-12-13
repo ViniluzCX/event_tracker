@@ -169,14 +169,17 @@ defmodule TrackerWeb.Plugs.RequireWithinRateLimitTest do
       refute_received :event_store_called
     end
 
-    test "the single event and the timeline share the read bucket", %{conn: conn, key: key} do
+    test "the single event, the timeline and the state share the read bucket", %{
+      conn: conn,
+      key: key
+    } do
       stub_event_store()
 
       get_events(conn, key)
       conn |> authorize(key) |> get(~p"/api/v1/entities/payment/p1/timeline")
-      conn |> authorize(key) |> get(~p"/api/v1/events/01ABC")
+      conn |> authorize(key) |> get(~p"/api/v1/entities/payment/p1/state")
 
-      assert get_events(conn, key).status == 429
+      assert conn |> authorize(key) |> get(~p"/api/v1/events/01ABC") |> Map.fetch!(:status) == 429
     end
 
     test "using up the writes does not use up the reads, nor the reverse", %{conn: conn, key: key} do

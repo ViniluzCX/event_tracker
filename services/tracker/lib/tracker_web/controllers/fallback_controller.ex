@@ -35,6 +35,20 @@ defmodule TrackerWeb.FallbackController do
     ApiError.send_error(conn, 404, "not_found", "no such event")
   end
 
+  def call(conn, {:error, :entity_not_found}) do
+    ApiError.send_error(conn, 404, "not_found", "no events for this entity")
+  end
+
+  def call(conn, {:error, {:too_many_events, details}}) do
+    ApiError.send_error(
+      conn,
+      422,
+      "too_many_events",
+      "the entity has more events than a state can be worked out from",
+      Map.take(details, ["limit", "found"])
+    )
+  end
+
   def call(conn, {:error, {:invalid_query, fields}}) do
     ApiError.send_error(conn, 422, "invalid_query", "the query is not valid", %{fields: fields})
   end

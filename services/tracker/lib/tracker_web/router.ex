@@ -45,6 +45,7 @@ defmodule TrackerWeb.Router do
         get "/events", EventController, :index
         get "/events/:id", EventController, :show
         get "/entities/:type/:id/timeline", TimelineController, :show
+        get "/entities/:type/:id/state", StateController, :show
       end
 
       scope "/" do

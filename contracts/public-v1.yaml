@@ -30,7 +30,7 @@ info:
 
     ## Rate limit
 
-    Each service has a bucket for writes (`POST /events`) and another for reads (the `GET`s). A
+    Each service has a bucket for writes (`POST /events`) and another for reads (the `GET`s, the entity state included). A
     bucket holds a burst and refills at a steady rate (defaults: writes 50 per second with a burst
     of 100, reads 10 per second with a burst of 20; the operator can change them).
 
@@ -429,6 +429,154 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/entities/{type}/{id}/state:
+    get:
+      tags: [entities]
+      operationId: getEntityState
+      summary: The state of one entity, at a point in time
+      description: |
+        The system does not know what your entities mean, so the state follows one generic rule: the
+        `properties` of the entity's events are taken **in the order they happened** and **the last
+        value of each key wins**. Send what changed, or the whole state, in each event: both work.
+
+        - Order is by `occurred_at`, with the event's key (`source:id`) breaking a tie, so events
+          at the same instant always give the same state, whatever order they arrived in.
+        - The merge is **shallow**: a nested object replaces the old one as a whole.
+        - A key set to `null` stays in the state with the value `null`; it is not deleted.
+        - Only `properties` count. `metadata` is context, not state.
+
+        Two time axes, both **inclusive** (`<=`) and both optional:
+
+        - **`at`**: the state up to and including that instant of `occurred_at`. An event that
+          happened at exactly `at` is part of it. "What was the payment's state at 10:07:00Z?"
+        - **`known_at`**: the state as the system *knew* it, up to and including that instant of
+          `stored_at`. An event stored at exactly `known_at` is known. A late event (it happened at
+          09:00, was stored at 11:00) is absent from the state at a `known_at` of 10:30, though it is
+          in the state `at` 10:30 once it has arrived.
+
+        Together they answer "what did the system know by 10:30 about the state at 10:07?".
+        `known_at` is precise to the **millisecond**, and a few events can be stored in the same one:
+        one stored in the same millisecond as an earlier event can be left out. To ask about exactly
+        one event, use its `stored_at` as returned by the API. A `known_at` after the latest event is
+        the state as it is now.
+
+        The state is worked out when asked, from every event of the entity from your service. Past
+        10 000 events the answer is `422 too_many_events`: it is never built from only some of them.
+
+        Only your own service's events count. An entity with no events of yours (or none in the range
+        asked for) is a `404`, not an empty state: there is no state to give. This differs from the
+        timeline, where no events is an empty page.
+      parameters:
+        - name: type
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 128
+        - name: source
+          in: query
+          description: Optional. If present it must be the key's own source.
+          schema:
+            $ref: "#/components/schemas/Source"
+        - name: at
+          in: query
+          description: |
+            Inclusive upper bound on `occurred_at` (`occurred_at <= at`): the state up to and including
+            that instant.
+          schema:
+            $ref: "#/components/schemas/Timestamp"
+        - name: known_at
+          in: query
+          description: |
+            Inclusive upper bound on `stored_at` (`stored_at <= known_at`): the state as the system
+            knew it at that instant. Precise to the millisecond.
+          schema:
+            $ref: "#/components/schemas/Timestamp"
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: The state.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntityStateResponse"
+              example:
+                data:
+                  source: payment-service
+                  entity:
+                    type: payment
+                    id: payment-123
+                  state:
+                    amount: 15000
+                    currency: BRL
+                    status: completed
+                    method: pix
+                  event_count: 3
+                  first_event_at: "2026-12-12T10:00:00Z"
+                  last_event_at: "2026-12-12T10:10:00Z"
+                  last_event:
+                    id: 01J9Z3K8M2Q4R6T8V0WXYZ000C
+                    event: payment.completed
+                    occurred_at: "2026-12-12T10:10:00Z"
+                  at: null
+                  known_at: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/SourceMismatch"
+        "404":
+          description: Your service has no events for this entity (in the range asked for).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  code: not_found
+                  message: no events for this entity
+                  details: {}
+        "422":
+          description: |
+            `invalid_query` (`at` or `known_at` is not a valid timestamp; each bad one is listed) or
+            `too_many_events` (the entity has more events than a state can be worked out from).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                invalidQuery:
+                  value:
+                    error:
+                      code: invalid_query
+                      message: the query is not valid
+                      details:
+                        fields:
+                          - field: at
+                            reason: must be an ISO-8601 UTC timestamp
+                tooManyEvents:
+                  value:
+                    error:
+                      code: too_many_events
+                      message: the entity has more events than a state can be worked out from
+                      details:
+                        limit: 10000
+                        found: 10001
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
 components:
   securitySchemes:
     apiKey:
@@ -730,6 +878,51 @@ components:
             id_generated:
               type: boolean
               description: True if the server generated the `id`.
+
+    EntityStateResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [source, entity, state, event_count, first_event_at, last_event_at, last_event]
+          properties:
+            source:
+              $ref: "#/components/schemas/Source"
+            entity:
+              $ref: "#/components/schemas/Entity"
+            state:
+              type: object
+              additionalProperties: true
+              description: The merged `properties`, the last value of each key.
+            event_count:
+              type: integer
+              minimum: 1
+              description: How many events were applied.
+            first_event_at:
+              $ref: "#/components/schemas/Timestamp"
+            last_event_at:
+              $ref: "#/components/schemas/Timestamp"
+            last_event:
+              type: object
+              required: [id, event, occurred_at]
+              properties:
+                id:
+                  $ref: "#/components/schemas/EventId"
+                event:
+                  type: string
+                occurred_at:
+                  $ref: "#/components/schemas/Timestamp"
+            at:
+              description: The `at` that was asked for, echoed back, or `null`.
+              oneOf:
+                - $ref: "#/components/schemas/Timestamp"
+                - type: "null"
+            known_at:
+              description: The `known_at` that was asked for, echoed back, or `null`.
+              oneOf:
+                - $ref: "#/components/schemas/Timestamp"
+                - type: "null"
 
     Status:
       type: string
