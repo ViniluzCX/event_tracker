@@ -24,6 +24,10 @@ defmodule Tracker.Metrics.Definitions do
         tag_values: &status_tag/1,
         description: "Responses by status, including requests that matched no route."
       ),
+      counter("tracker.rate_limit.rejected.total",
+        tags: [:class],
+        description: "Requests refused with a 429, by class: write or read."
+      ),
       counter("tracker.delivery.result.total",
         tags: [:result],
         description: "Delivery attempts by result: stored, retry, failed or dead."

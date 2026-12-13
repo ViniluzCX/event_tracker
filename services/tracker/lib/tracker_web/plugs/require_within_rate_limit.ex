@@ -10,6 +10,7 @@ defmodule TrackerWeb.Plugs.RequireWithinRateLimit do
   """
   import Plug.Conn
 
+  alias Tracker.Metrics
   alias Tracker.RateLimit
   alias TrackerWeb.ApiError
 
@@ -24,6 +25,8 @@ defmodule TrackerWeb.Plugs.RequireWithinRateLimit do
         put_rate_limit_headers(conn, limit, remaining)
 
       {:error, {:rate_limited, %{limit: limit, retry_after_seconds: seconds}}} ->
+        Metrics.record_rate_limited(class)
+
         conn
         |> put_rate_limit_headers(limit, 0)
         |> put_resp_header("retry-after", Integer.to_string(seconds))

@@ -46,6 +46,12 @@ defmodule Tracker.Metrics do
     :telemetry.execute([:tracker, :delivery, :result], %{total: 1}, %{result: result})
   end
 
+  @doc "A request was refused with a 429. Counted by class (`:write` or `:read`), not by source."
+  @spec record_rate_limited(:write | :read) :: :ok
+  def record_rate_limited(class) when class in [:write, :read] do
+    :telemetry.execute([:tracker, :rate_limit, :rejected], %{total: 1}, %{class: class})
+  end
+
   @doc "Seconds between an event being received and the event-store storing it."
   @spec record_delivery_lag(number()) :: :ok
   def record_delivery_lag(seconds) when is_number(seconds) do

@@ -15,6 +15,15 @@ defmodule Tracker.MetricsTest do
     assert value("tracker_delivery_result_total", %{result: "dead"}) == other_before
   end
 
+  test "a refusal is counted by its class, and only the two classes exist" do
+    before_count = value("tracker_rate_limit_rejected_total", %{class: "read"})
+
+    Metrics.record_rate_limited(:read)
+
+    assert value("tracker_rate_limit_rejected_total", %{class: "read"}) == before_count + 1
+    assert_raise FunctionClauseError, fn -> apply(Metrics, :record_rate_limited, [:admin]) end
+  end
+
   test "only the four known results can be recorded" do
     for result <- [:stored, :retry, :failed, :dead],
         do: assert(:ok = Metrics.record_delivery_result(result))

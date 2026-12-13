@@ -2,6 +2,8 @@ defmodule TrackerWeb.Plugs.RequireWithinRateLimitTest do
   # The limiter's configuration is global, so this runs alone.
   use TrackerWeb.ConnCase, async: false
 
+  import Tracker.MetricsHelper
+
   alias Tracker.Accounts
   alias Tracker.Inbox.Event
   alias Tracker.RateLimit
@@ -225,6 +227,37 @@ defmodule TrackerWeb.Plugs.RequireWithinRateLimitTest do
 
     test "the health check is never limited", %{conn: conn} do
       for _ <- 1..10, do: assert(get(conn, ~p"/api/v1/health").status == 200)
+    end
+  end
+
+  describe "the metric" do
+    test "counts each refusal by class, and nothing for the requests that were let in", %{
+      conn: conn,
+      key: key
+    } do
+      stub_event_store()
+      write_before = value("tracker_rate_limit_rejected_total", %{class: "write"})
+      read_before = value("tracker_rate_limit_rejected_total", %{class: "read"})
+
+      for n <- 1..3, do: post_event(conn, key, n)
+      assert value("tracker_rate_limit_rejected_total", %{class: "write"}) == write_before
+
+      post_event(conn, key, 4)
+      post_event(conn, key, 5)
+      assert value("tracker_rate_limit_rejected_total", %{class: "write"}) == write_before + 2
+
+      for _ <- 1..4, do: get_events(conn, key)
+      assert value("tracker_rate_limit_rejected_total", %{class: "read"}) == read_before + 1
+    end
+
+    test "carries no source: a label per service would grow with the number of services", %{
+      conn: conn,
+      key: key,
+      source: source
+    } do
+      for n <- 1..4, do: post_event(conn, key, n)
+
+      refute Tracker.Metrics.scrape() =~ source
     end
   end
 
