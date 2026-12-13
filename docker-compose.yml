@@ -61,6 +61,12 @@ services:
       EVENT_STORE_URL: http://event-store:3000
       INTERNAL_TOKEN: ${INTERNAL_TOKEN}
       METRICS_PORT: "9568"
+      # How fast one service may call the API (per second, and the burst a bucket holds).
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_WRITE_PER_SECOND: ${RATE_LIMIT_WRITE_PER_SECOND:-50}
+      RATE_LIMIT_WRITE_BURST: ${RATE_LIMIT_WRITE_BURST:-100}
+      RATE_LIMIT_READ_PER_SECOND: ${RATE_LIMIT_READ_PER_SECOND:-10}
+      RATE_LIMIT_READ_BURST: ${RATE_LIMIT_READ_BURST:-20}
     ports:
       - "127.0.0.1:${TRACKER_PORT:-4000}:4000"
     # The metrics are served here and not published: only services on the Compose network

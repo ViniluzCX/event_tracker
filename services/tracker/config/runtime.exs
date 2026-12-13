@@ -40,6 +40,43 @@ config :tracker, Tracker.Metrics,
   port: String.to_integer(System.get_env("METRICS_PORT", "9568")),
   ip: if(System.get_env("PHX_BIND_ALL") == "true", do: {0, 0, 0, 0}, else: {127, 0, 0, 1})
 
+# How fast one service may call the API. Unset variables keep the defaults of config.exs.
+# Not in tests, which switch the limiter on for themselves.
+if config_env() != :test do
+  whole_number = fn name ->
+    case System.get_env(name) do
+      nil ->
+        nil
+
+      text ->
+        case Integer.parse(text) do
+          {number, ""} when number >= 1 and number <= 1_000_000 ->
+            number
+
+          _invalid ->
+            raise "#{name} must be a whole number from 1 to 1000000, got: #{inspect(text)}"
+        end
+    end
+  end
+
+  rate = fn per_second_name, burst_name ->
+    [per_second: whole_number.(per_second_name), burst: whole_number.(burst_name)]
+    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+  end
+
+  rate_limit_enabled =
+    case System.get_env("RATE_LIMIT_ENABLED", "true") do
+      "true" -> true
+      "false" -> false
+      other -> raise "RATE_LIMIT_ENABLED must be true or false, got: #{inspect(other)}"
+    end
+
+  config :tracker, Tracker.RateLimit,
+    enabled: rate_limit_enabled,
+    write: rate.("RATE_LIMIT_WRITE_PER_SECOND", "RATE_LIMIT_WRITE_BURST"),
+    read: rate.("RATE_LIMIT_READ_PER_SECOND", "RATE_LIMIT_READ_BURST")
+end
+
 # One JSON object per log line, for a log collector. Text stays the default, which reads
 # better in a terminal; Compose turns JSON on.
 if System.get_env("LOG_FORMAT") == "json" do

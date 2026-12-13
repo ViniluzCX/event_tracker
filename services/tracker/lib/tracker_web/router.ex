@@ -12,11 +12,18 @@ defmodule TrackerWeb.Router do
   # The key is checked first: nothing is read from a client without a valid key.
   pipeline :authenticated do
     plug TrackerWeb.Plugs.RequireApiKey
-    # After the key: the query string is only read for a client that has one.
+  end
+
+  # The order matters. The limit comes before the query string or the body is read, so a
+  # service that is over its limit makes the tracker do almost no work.
+  pipeline :limited_reads do
+    plug TrackerWeb.Plugs.RequireWithinRateLimit, :read
     plug :fetch_query_params
   end
 
-  pipeline :json_body do
+  pipeline :limited_writes do
+    plug TrackerWeb.Plugs.RequireWithinRateLimit, :write
+
     plug Plug.Parsers,
       parsers: [:json],
       pass: [],
@@ -32,12 +39,16 @@ defmodule TrackerWeb.Router do
     scope "/" do
       pipe_through :authenticated
 
-      get "/events", EventController, :index
-      get "/events/:id", EventController, :show
-      get "/entities/:type/:id/timeline", TimelineController, :show
+      scope "/" do
+        pipe_through :limited_reads
+
+        get "/events", EventController, :index
+        get "/events/:id", EventController, :show
+        get "/entities/:type/:id/timeline", TimelineController, :show
+      end
 
       scope "/" do
-        pipe_through :json_body
+        pipe_through :limited_writes
 
         post "/events", EventController, :create
       end
