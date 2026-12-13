@@ -51,8 +51,10 @@ the same moment. So each store has an **atomic** guard that does not depend on t
 ## Consequences
 
 - Retries, duplicate deliveries and racing requests are all safe, and nothing is silently overwritten.
-- Both services must agree on how numbers are written. A differential test compares the tracker's
-  canonical floats with the real event-store on 49 667 random doubles.
+- Both services must agree on how numbers are written. The float format was checked once against
+  the running event-store on 49 667 random doubles, and the tests in the repository pin known
+  cases (such as integral floats and the `Double.toString` form). That comparison is not a test that runs
+  with the suite.
 - Changing the canonical form changes every future hash, and a stored event would then look like a
   conflict with itself. The rules are therefore part of the contract and covered by tests.
 - A client that retries without its own `id` creates duplicates. The `202` response makes the
