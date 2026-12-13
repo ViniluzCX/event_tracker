@@ -1,28 +1,96 @@
 # Event Tracker
 
-A platform for ingesting, processing, storing and querying events, built with **Elixir/Phoenix**, **Clojure** and **Datomic**.
+[![CI](https://github.com/ViniluzCX/event-tracker/actions/workflows/ci.yml/badge.svg)](https://github.com/ViniluzCX/event-tracker/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> Portfolio project under development. Work lives on the `develop` branch and reaches `main` through Pull Requests.
+Services send **events**; the tracker records each one durably, stores it as an immutable fact, and
+answers three kinds of question about it: *what happened to this entity*, *what is its state at a
+given moment*, and *what did the system know at a given moment*.
 
-## Overview
+Built with **Elixir/Phoenix** (API, inbox, background delivery), **Clojure** and **Datomic**
+(event model and temporal queries), **PostgreSQL** and **Oban**, run with **Docker Compose**.
 
-- `tracker` (Elixir/Phoenix): public API, validation, inbox and asynchronous processing with Oban.
-- `event-store` (Clojure): event model, transactions and Datalog queries on Datomic.
-- PostgreSQL: operational state (inbox, jobs, API keys).
+## How it works
 
-The architecture and its decisions are documented in `docs/adr/` (available from `develop`).
+```mermaid
+flowchart LR
+    C["Client service"] -->|"POST /events, API key"| T["tracker (Phoenix)"]
+    T -->|"inbox row + job, one transaction"| P[("PostgreSQL")]
+    T -->|"202 Accepted"| C
+    P -->|"Oban worker"| W["delivery worker"]
+    W -->|"PUT, idempotent"| E["event-store (Clojure)"]
+    E --> D[("Datomic")]
+    C -->|"GET events, timeline, state"| T
+    T -->|"internal HTTP"| E
+    T -.->|"metrics"| G["Prometheus + Grafana (optional)"]
+```
+
+1. A client sends an event with its API key. The tracker validates it, and **in one Postgres
+   transaction** writes it to an inbox and queues a delivery job. Only then does it answer `202`.
+2. A worker delivers the event to the event-store, which writes it to Datomic. Delivery is
+   **at-least-once**, and writing is **idempotent**, so retries are safe and nothing accepted is lost,
+   even if the event-store is down for a while.
+3. Clients read events back, an entity's timeline, and its **state** (the merged properties of its
+   events), either as it is now, `at` a moment, or as the system **knew** it at a moment.
+
+## Try it in two minutes
+
+Needs only Docker (or OrbStack).
+
+```bash
+make up
+KEY=$(docker compose exec -T tracker mix tracker.gen_api_key payment-service | sed -n 's/^  key: //p')
+
+# Two events about the same payment (the second one gets a generated id)
+curl -s -X POST localhost:4000/api/v1/events -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"id": "01J9Z3K8M2Q4R6T8V0WXYZ1234", "event": "payment.created",
+       "entity": {"type": "payment", "id": "demo-1"}, "timestamp": "2026-12-12T10:00:00Z",
+       "properties": {"status": "pending", "amount": 15000}}'
+curl -s -X POST localhost:4000/api/v1/events -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"event": "payment.completed", "entity": {"type": "payment", "id": "demo-1"},
+       "timestamp": "2026-12-12T10:10:00Z", "properties": {"status": "completed", "method": "pix"}}'
+
+# Where is the first event, and what does the payment look like now and at 10:05?
+curl -s localhost:4000/api/v1/events/01J9Z3K8M2Q4R6T8V0WXYZ1234 -H "Authorization: Bearer $KEY"
+curl -s localhost:4000/api/v1/entities/payment/demo-1/state -H "Authorization: Bearer $KEY"
+curl -s "localhost:4000/api/v1/entities/payment/demo-1/state?at=2026-12-12T10:05:00Z" -H "Authorization: Bearer $KEY"
+```
+
+A [Postman collection](docs/postman/event-tracker.postman_collection.json) covers every endpoint,
+including the error cases. The full API is in [`contracts/public-v1.yaml`](contracts/public-v1.yaml)
+(OpenAPI 3.1).
+
+## What is worth looking at
+
+- **No accepted event is lost.** A transactional inbox, idempotent delivery, retries, and a
+  reconciler that recovers lost jobs ([ADR 0002](docs/adr/0002-transactional-inbox-and-delivery.md)).
+- **Idempotency you can reason about.** A canonical payload hash separates a safe retry from a
+  conflict, and atomic guards in both stores close the race
+  ([ADR 0003](docs/adr/0003-idempotency-and-payload-hash.md)).
+- **Two time axes.** `at` (when it happened) and `known_at` (what the system knew, using Datomic's
+  `as-of`), so a late event is handled correctly
+  ([ADR 0004](docs/adr/0004-time-axes-and-entity-state.md)).
+- **A lock-free rate limiter** per service, with `429` and `Retry-After`
+  ([ADR 0005](docs/adr/0005-rate-limiting.md)).
+- **Observable.** JSON logs with a request id that follows a call across both services, Prometheus
+  metrics with low-cardinality labels, and a provisioned Grafana dashboard.
+- **Two services, one contract.** The tracker and the event-store talk over a documented internal
+  API ([`contracts/internal-v1.yaml`](contracts/internal-v1.yaml)); see
+  [ADR 0001](docs/adr/0001-overall-architecture.md) for the split.
 
 ## Running it
 
 Everything runs in containers. The only requirement is Docker (or OrbStack).
 
 ```bash
-make up        # build and start postgres, event-store and tracker
-make smoke     # check that every service answers
-make test      # run both test suites inside containers
-make logs      # follow the logs
-make down      # stop the stack
-make clean     # stop and delete volumes (data is lost)
+make up                # build and start postgres, event-store and tracker
+make smoke             # check that every service answers
+make test              # run both test suites inside containers
+make logs              # follow the logs
+make up-inspect        # also publish the event-store on 127.0.0.1:3000, to read what Datomic holds
+make up-observability  # also start Prometheus and Grafana (see "Logs and metrics")
+make down              # stop everything
+make clean             # stop and delete volumes (data is lost)
 ```
 
 `make up` creates `.env` from `.env.example` on first use. The values in the example are for
@@ -30,9 +98,11 @@ local development only; `.env` is ignored by git.
 
 | Service | Reachable at | Notes |
 |---|---|---|
-| tracker | http://localhost:4000/api/v1/health | The only service published to the host |
-| event-store | `http://event-store:3000` (Compose network only) | Internal API, see `contracts/internal-v1.yaml` |
+| tracker | http://localhost:4000/api/v1/health | The public API. The only application port published by default |
+| tracker metrics | `tracker:9568` (Compose network only) | Prometheus format, never published |
+| event-store | `http://event-store:3000` (Compose network only) | Internal API, see `contracts/internal-v1.yaml`. Published on 127.0.0.1 only with `make up-inspect` |
 | postgres | `localhost:5432` | Bound to 127.0.0.1 |
+| prometheus, grafana | `localhost:9090`, `localhost:3001` | Only with `make up-observability`, bound to 127.0.0.1 |
 
 The `tracker` source is mounted into its container, so code changes reload automatically.
 
@@ -226,3 +296,61 @@ wins**. Send what changed or the whole state in each event, either works.
   is in the state `at` 10:30 once it has arrived. `known_at` is precise to the millisecond.
 - Only your service's events count. No events in range is a `404` (there is no state to give), more
   than 10 000 events is a `422 too_many_events`. The state is worked out on each request.
+
+## Design decisions
+
+| ADR | Decision |
+|---|---|
+| [0001](docs/adr/0001-overall-architecture.md) | Two services (Elixir and Clojure), Postgres for operational state, Datomic for events |
+| [0002](docs/adr/0002-transactional-inbox-and-delivery.md) | Transactional inbox and at-least-once delivery, with a reconciler |
+| [0003](docs/adr/0003-idempotency-and-payload-hash.md) | Idempotency and the canonical payload hash |
+| [0004](docs/adr/0004-time-axes-and-entity-state.md) | Three instants, two time axes, and entity state computed on read |
+| [0005](docs/adr/0005-rate-limiting.md) | Rate limiting per service with an atomic bucket in ETS |
+
+## How it is tested
+
+`make test` runs both suites in the project's containers (and CI runs the same command).
+
+- **Unit and contract tests** for validation, canonical JSON, the error shapes and every endpoint.
+- **Order-independence tests**: the state of an entity is checked against every ordering of the
+  same events, including events at the same instant.
+- **Real concurrency tests**: simultaneous requests against a real database (with the SQL sandbox
+  off) check that a lost race creates one job, not two, and that 1 000 simultaneous requests for a
+  rate limit bucket let in exactly its burst.
+- **End-to-end checks in Docker**: a stopped event-store, lost jobs, late events and the rate limit
+  were exercised against the running system.
+- **Hand-made mutations** of the rules that matter (change the code, confirm that a test fails).
+  This is a manual practice, not an automated tool, and it found several untested cases.
+
+## Limitations
+
+This is a portfolio project, and these are the known gaps:
+
+- **Rate limit state is in the memory of one node.** With several nodes the effective limit is
+  multiplied, and a restart resets it ([ADR 0005](docs/adr/0005-rate-limiting.md)).
+- **Requests without a valid key are not rate limited**, so guessing keys is not contained.
+- **Datomic Local** runs inside the event-store process, from one data directory. It is meant for
+  development and tests, so the event-store is a single replica. A production setup would use
+  Datomic Pro or Cloud.
+- **State is computed on each request**, from at most 10 000 events of an entity. A materialized
+  copy would be the next step if that became too slow.
+- **`known_at` is precise to the millisecond** (a Datomic limit).
+- **Not load tested.** The design avoids obvious bottlenecks, but no throughput numbers are claimed.
+- **No batch ingestion, replay, or filtering by event properties yet.**
+- **API keys are created from the command line** (`mix tracker.gen_api_key`), with no management API.
+
+## Repository layout
+
+```
+services/tracker/      Elixir/Phoenix: public API, inbox, Oban worker, rate limit, metrics
+services/event-store/  Clojure: event model, Datomic, queries, state
+contracts/             OpenAPI: the public API and the internal tracker-to-event-store API
+docs/adr/              architecture decision records
+docs/postman/          Postman collection
+observability/         Prometheus and Grafana configuration (optional profile)
+docker-compose.yml     the stack; Makefile has the commands
+```
+
+## License
+
+[MIT](LICENSE)
