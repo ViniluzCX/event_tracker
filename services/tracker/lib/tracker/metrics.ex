@@ -14,14 +14,27 @@ defmodule Tracker.Metrics do
 
   @delivery_results [:stored, :retry, :failed, :dead]
 
-  @doc "The processes to supervise: the reporter, the inbox poller and the metrics server."
+  @doc """
+  The processes to supervise: the reporter always, and the metrics server and inbox poller
+  only on a node that serves HTTP (`mix phx.server`, a release). A Mix task or a console
+  starts the application in a second VM next to the running server: it must not take the
+  server's port, and it has no scrape to feed.
+  """
   def child_specs do
     config = Application.get_env(:tracker, __MODULE__, [])
 
-    [
+    reporter = [
       {TelemetryMetricsPrometheus.Core, metrics: __MODULE__.Definitions.all(), name: @reporter}
-    ] ++ inbox_poller(config) ++ server(config)
+    ]
+
+    if serving_http?() do
+      reporter ++ inbox_poller(config) ++ server(config)
+    else
+      reporter
+    end
   end
+
+  defp serving_http?, do: Phoenix.Endpoint.server?(:tracker, TrackerWeb.Endpoint)
 
   @doc "The metrics in the Prometheus text format."
   @spec scrape() :: String.t()
