@@ -31,4 +31,5 @@
       (mw/wrap-auth token)
       mw/wrap-errors
       mw/wrap-json-response
+      mw/wrap-request-logging
       mw/wrap-request-id))

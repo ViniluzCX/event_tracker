@@ -23,6 +23,12 @@ end
 config :tracker, TrackerWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
+# One JSON object per log line, for a log collector. Text stays the default, which reads
+# better in a terminal; Compose turns JSON on.
+if System.get_env("LOG_FORMAT") == "json" do
+  config :logger, :default_handler, formatter: {Tracker.LogFormatter, []}
+end
+
 if config_env() == :prod do
   config :tracker, :event_store,
     url:

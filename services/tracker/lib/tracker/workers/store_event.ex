@@ -63,6 +63,9 @@ defmodule Tracker.Workers.StoreEvent do
   def timeout(_job), do: :timer.seconds(30)
 
   defp deliver(%Event{} = event, %Oban.Job{} = job) do
+    # The log lines of this delivery carry the id the event-store logs too.
+    Logger.metadata(request_id: request_id(event, job), inbox_id: event.id)
+
     body =
       EventParams.build_event_store_put_body(event.payload, event.payload_hash, event.received_at)
 

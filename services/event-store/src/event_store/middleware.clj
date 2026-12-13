@@ -3,6 +3,7 @@
   request-id, json encoding, error translation, authentication."
   (:require [clojure.string :as str]
             [event-store.errors :as errors]
+            [event-store.log :as log]
             [jsonista.core :as json])
   (:import (java.security MessageDigest)
            (java.util UUID)))
@@ -24,6 +25,28 @@
           response (handler (assoc request :request-id id))]
       (assoc-in response [:headers "X-Request-Id"] id))))
 
+;; --- request log ------------------------------------------------------------
+
+(def ^:private unlogged-paths
+  "The Compose healthcheck calls this every few seconds; logging it would drown the rest."
+  #{"/internal/v1/health"})
+
+(defn wrap-request-logging
+  "One log line per request: method, path, status, duration and the request id. It sits
+  just inside wrap-request-id, so the id is known and the status is the final one."
+  [handler]
+  (fn [request]
+    (let [started  (System/nanoTime)
+          response (handler request)]
+      (when-not (contains? unlogged-paths (:uri request))
+        (log/log! :info "request"
+                  {:request_id  (:request-id request)
+                   :method      (str/upper-case (name (:request-method request)))
+                   :path        (:uri request)
+                   :status      (:status response)
+                   :duration_ms (quot (- (System/nanoTime) started) 1000000)}))
+      response)))
+
 ;; --- json -------------------------------------------------------------------
 
 (defn wrap-json-response
@@ -41,10 +64,13 @@
 
 ;; --- errors -----------------------------------------------------------------
 
-(defn- log-unexpected-error! [request e]
-  (binding [*out* *err*]
-    (println (str "ERROR request-id=" (:request-id request)
-                  " " (.getName (class e)) ": " (ex-message e)))))
+(defn- log-unexpected-error!
+  "Logs the kind of error and its message, never the stack or the request body."
+  [request e]
+  (log/log! :error "unexpected error"
+            {:request_id (:request-id request)
+             :error      (.getName (class e))
+             :detail     (ex-message e)}))
 
 (defn wrap-errors
   "Turns exceptions into contract errors so no stack trace or internal message
