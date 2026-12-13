@@ -29,21 +29,30 @@ defmodule Tracker.Metrics.ChildSpecsTest do
 
     assert kinds(Metrics.child_specs()) == [
              TelemetryMetricsPrometheus.Core,
+             Tracker.Metrics.Scraper,
              :telemetry_poller,
              Bandit
            ]
   end
 
-  test "a Mix task or a console takes no port and starts no poller, only the reporter" do
+  test "a Mix task or a console takes no port and starts no poller, only the reporter and its scraper" do
     serve_http(false)
 
-    assert kinds(Metrics.child_specs()) == [TelemetryMetricsPrometheus.Core]
+    assert kinds(Metrics.child_specs()) == [
+             TelemetryMetricsPrometheus.Core,
+             Tracker.Metrics.Scraper
+           ]
   end
 
   test "the server and the poller can each be switched off by configuration" do
     serve_http(true)
     Application.put_env(:tracker, Tracker.Metrics, port: 9568, ip: {127, 0, 0, 1}, server: false)
-    assert kinds(Metrics.child_specs()) == [TelemetryMetricsPrometheus.Core, :telemetry_poller]
+
+    assert kinds(Metrics.child_specs()) == [
+             TelemetryMetricsPrometheus.Core,
+             Tracker.Metrics.Scraper,
+             :telemetry_poller
+           ]
 
     Application.put_env(:tracker, Tracker.Metrics,
       port: 9568,
@@ -51,7 +60,11 @@ defmodule Tracker.Metrics.ChildSpecsTest do
       inbox_poll: false
     )
 
-    assert kinds(Metrics.child_specs()) == [TelemetryMetricsPrometheus.Core, Bandit]
+    assert kinds(Metrics.child_specs()) == [
+             TelemetryMetricsPrometheus.Core,
+             Tracker.Metrics.Scraper,
+             Bandit
+           ]
   end
 
   test "the server listens where the configuration says" do

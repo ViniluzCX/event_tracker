@@ -24,7 +24,8 @@ defmodule Tracker.Metrics do
     config = Application.get_env(:tracker, __MODULE__, [])
 
     reporter = [
-      {TelemetryMetricsPrometheus.Core, metrics: __MODULE__.Definitions.all(), name: @reporter}
+      {TelemetryMetricsPrometheus.Core, metrics: __MODULE__.Definitions.all(), name: @reporter},
+      {__MODULE__.Scraper, []}
     ]
 
     if serving_http?() do
@@ -38,7 +39,7 @@ defmodule Tracker.Metrics do
 
   @doc "The metrics in the Prometheus text format."
   @spec scrape() :: String.t()
-  def scrape, do: TelemetryMetricsPrometheus.Core.scrape(@reporter)
+  def scrape, do: __MODULE__.Scraper.scrape(@reporter)
 
   @doc "One delivery attempt ended as `:stored`, `:retry`, `:failed` or `:dead`."
   @spec record_delivery_result(:stored | :retry | :failed | :dead) :: :ok

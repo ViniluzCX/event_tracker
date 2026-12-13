@@ -57,6 +57,27 @@ defmodule Tracker.MetricsTest do
     assert_in_delta value("tracker_delivery_lag_seconds_sum"), sum_before, 0.001
   end
 
+  test "scrapes at the same time never see fewer observations than were recorded before them" do
+    # The observation is still pending when the scrapes start, so one of them has to fold it into
+    # the histogram. Without serializing the scrapes, another could read the histogram before
+    # that was done and answer with too few observations, or none.
+    baseline = value("tracker_delivery_lag_seconds_count")
+
+    for round <- 1..200 do
+      Metrics.record_delivery_lag(0.2)
+
+      counts =
+        1..4
+        |> Task.async_stream(fn _ -> value("tracker_delivery_lag_seconds_count") end,
+          max_concurrency: 4
+        )
+        |> Enum.map(fn {:ok, count} -> count end)
+
+      assert Enum.all?(counts, &(&1 >= baseline + round)),
+             "round #{round}: #{baseline + round} recorded, the scrapes saw #{inspect(counts)}"
+    end
+  end
+
   test "the text has a type line for each metric and labels only from the fixed sets" do
     Metrics.record_delivery_result(:stored)
     Metrics.record_delivery_lag(0.1)
