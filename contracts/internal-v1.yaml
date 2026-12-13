@@ -264,6 +264,11 @@ paths:
           schema:
             type: string
             maxLength: 128
+        - name: source
+          in: query
+          description: Only the events produced by this service. Applied before paging.
+          schema:
+            $ref: "#/components/schemas/Source"
         - $ref: "#/components/parameters/From"
         - $ref: "#/components/parameters/To"
         - $ref: "#/components/parameters/Limit"
