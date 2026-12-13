@@ -20,6 +20,14 @@
     {
       "key": "event_timestamp",
       "value": ""
+    },
+    {
+      "key": "event_store_url",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "internal_token",
+      "value": "dev-internal-token-change-me"
     }
   ],
   "item": [
@@ -612,6 +620,117 @@
               "pm.test(\"status is 413\", function () { pm.response.to.have.status(413); });"
             ]
           }
+        }
+      ]
+    },
+    {
+      "name": "Event store (internal, needs make up-inspect)",
+      "description": "Reads what is stored in Datomic. Run `make up-inspect` first.",
+      "item": [
+        {
+          "name": "List stored events",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{internal_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{event_store_url}}/internal/v1/events",
+              "host": [
+                "{{event_store_url}}"
+              ],
+              "path": [
+                "internal",
+                "v1",
+                "events"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Events of an entity (payment-123)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{internal_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{event_store_url}}/internal/v1/entities/payment/payment-123/events",
+              "host": [
+                "{{event_store_url}}"
+              ],
+              "path": [
+                "internal",
+                "v1",
+                "entities",
+                "payment",
+                "payment-123",
+                "events"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Event store health",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{internal_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{event_store_url}}/internal/v1/health",
+              "host": [
+                "{{event_store_url}}"
+              ],
+              "path": [
+                "internal",
+                "v1",
+                "health"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
         }
       ]
     }

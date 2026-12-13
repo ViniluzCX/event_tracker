@@ -1,4 +1,4 @@
-.PHONY: up down logs test test-tracker test-event-store smoke clean
+.PHONY: up up-inspect down logs test test-tracker test-event-store smoke clean
 
 # Creates .env from the example on first use. The real .env is ignored by git.
 .env:
@@ -7,6 +7,10 @@
 # Build and start the whole stack (postgres, event-store, tracker) and wait until it is healthy.
 up: .env
 	docker compose up -d --build --wait
+
+# Same as up, and also publishes the event-store on 127.0.0.1 to inspect what is stored.
+up-inspect: .env
+	docker compose -f docker-compose.yml -f docker-compose.inspect.yml up -d --build --wait
 
 down:
 	docker compose down

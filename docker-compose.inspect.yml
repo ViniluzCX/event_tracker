@@ -1,0 +1,10 @@
+# Optional, for local development only: publishes the event-store on this machine so a
+# client such as Postman can read what is stored. Not part of the default setup.
+#
+#   make up-inspect
+#
+# Bound to 127.0.0.1, so other machines cannot reach it. Calls still need the internal token.
+services:
+  event-store:
+    ports:
+      - "127.0.0.1:${EVENT_STORE_PORT:-3000}:3000"
