@@ -98,4 +98,13 @@ defmodule Tracker.Inbox do
   @spec update_event_delivery(term(), map()) ::
           {:ok, Event.t()} | {:error, :not_found | :not_pending | Ecto.Changeset.t()}
   defdelegate update_event_delivery(id, attrs), to: Event.Update, as: :call
+
+  @doc """
+  The inbox row of an event, by the (source, id) the client knows it by.
+
+    * `{:ok, event}`
+    * `{:error, :not_found}`
+  """
+  @spec get_event_by_key(String.t(), String.t()) :: {:ok, Event.t()} | {:error, :not_found}
+  def get_event_by_key(source, event_id), do: Event.GetByKey.call(source, event_id)
 end

@@ -16,6 +16,11 @@ defmodule Tracker.InboxFixtures do
   "id" in `overrides` the server generates one, so every call is a new event.
   """
   def create_event!(overrides \\ %{}, received_at \\ DateTime.utc_now()) do
+    create_event_from!("payment-service", overrides, received_at)
+  end
+
+  @doc "Like `create_event!/2`, for an event sent by the service `source`."
+  def create_event_from!(source, overrides \\ %{}, received_at \\ DateTime.utc_now()) do
     body =
       Map.merge(
         %{
@@ -27,7 +32,7 @@ defmodule Tracker.InboxFixtures do
         overrides
       )
 
-    {:ok, parsed} = EventParams.validate_and_normalize(body, "payment-service")
+    {:ok, parsed} = EventParams.validate_and_normalize(body, source)
     {:created, event} = Inbox.find_or_create_event(parsed, received_at)
     event
   end
@@ -46,6 +51,18 @@ defmodule Tracker.InboxFixtures do
         status: :dead,
         attempts: 10,
         last_error: %{"code" => "datomic_unavailable", "status" => 503}
+      })
+
+    event
+  end
+
+  @doc "Makes the event `:failed`, as if the event-store had refused it for good."
+  def make_failed!(%Event{id: id}) do
+    {:ok, event} =
+      Inbox.update_event_delivery(id, %{
+        status: :failed,
+        attempts: 1,
+        last_error: %{"code" => "payload_conflict", "status" => 409, "message" => "refused"}
       })
 
     event
