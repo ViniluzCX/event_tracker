@@ -23,6 +23,7 @@ defmodule Tracker.Workers.StoreEvent do
   alias Tracker.Inbox
   alias Tracker.Inbox.Event
   alias Tracker.Ingestion.EventParams
+  alias Tracker.Metrics
 
   @doc "The states in which a job for an event counts as waiting or running."
   @spec active_job_states() :: [atom()]
@@ -115,12 +116,22 @@ defmodule Tracker.Workers.StoreEvent do
   defp finish(event, attrs, result) do
     case Inbox.update_event_delivery(event.id, attrs) do
       {:ok, _event} ->
+        record_metrics(event, attrs)
         result
 
       {:error, :not_pending} ->
         :ok
     end
   end
+
+  # Counted only when the outcome was written, so a run that lost the race counts nothing.
+  defp record_metrics(event, %{status: :stored, stored_at: stored_at}) do
+    Metrics.record_delivery_result(:stored)
+    Metrics.record_delivery_lag(DateTime.diff(stored_at, event.received_at, :millisecond) / 1000)
+  end
+
+  defp record_metrics(_event, %{status: :received}), do: Metrics.record_delivery_result(:retry)
+  defp record_metrics(_event, %{status: status}), do: Metrics.record_delivery_result(status)
 
   defp with_timestamp(error), do: Map.put(error, "at", DateTime.to_iso8601(DateTime.utc_now()))
 

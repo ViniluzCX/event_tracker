@@ -35,6 +35,12 @@ config :tracker, TrackerWeb.Endpoint,
   pubsub_server: Tracker.PubSub,
   live_view: [signing_salt: "jCqu6nuL"]
 
+# The metrics are served on their own port, which is not published outside the Compose
+# network. It binds to loopback unless PHX_BIND_ALL says the container may listen widely.
+config :tracker, Tracker.Metrics,
+  port: 9568,
+  ip: {127, 0, 0, 1}
+
 # Configure Elixir's Logger
 config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",

@@ -43,3 +43,7 @@ config :tracker, :event_store,
   url: "http://event-store.test",
   token: "test-internal-token",
   req_options: [plug: {Req.Test, Tracker.EventStore}]
+
+# No metrics port and no background reading of the database in tests: they would collide
+# between runs and bypass the SQL sandbox.
+config :tracker, Tracker.Metrics, server: false, inbox_poll: false

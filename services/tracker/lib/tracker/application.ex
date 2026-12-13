@@ -7,17 +7,21 @@ defmodule Tracker.Application do
 
   @impl true
   def start(_type, _args) do
-    children = [
-      TrackerWeb.Telemetry,
-      Tracker.Repo,
-      {Oban, Application.fetch_env!(:tracker, Oban)},
-      {DNSCluster, query: Application.get_env(:tracker, :dns_cluster_query) || :ignore},
-      {Phoenix.PubSub, name: Tracker.PubSub},
-      # Start a worker by calling: Tracker.Worker.start_link(arg)
-      # {Tracker.Worker, arg},
-      # Start to serve requests, typically the last entry
-      TrackerWeb.Endpoint
-    ]
+    children =
+      [
+        TrackerWeb.Telemetry,
+        Tracker.Repo,
+        {Oban, Application.fetch_env!(:tracker, Oban)}
+      ] ++
+        Tracker.Metrics.child_specs() ++
+        [
+          {DNSCluster, query: Application.get_env(:tracker, :dns_cluster_query) || :ignore},
+          {Phoenix.PubSub, name: Tracker.PubSub},
+          # Start a worker by calling: Tracker.Worker.start_link(arg)
+          # {Tracker.Worker, arg},
+          # Start to serve requests, typically the last entry
+          TrackerWeb.Endpoint
+        ]
 
     # See https://elixir.hexdocs.pm/Supervisor.html
     # for other strategies and supported options

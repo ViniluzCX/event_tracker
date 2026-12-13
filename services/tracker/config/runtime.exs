@@ -36,6 +36,10 @@ case System.get_env("LOG_LEVEL") do
     raise "LOG_LEVEL must be debug, info, warning or error, got: #{inspect(other)}"
 end
 
+config :tracker, Tracker.Metrics,
+  port: String.to_integer(System.get_env("METRICS_PORT", "9568")),
+  ip: if(System.get_env("PHX_BIND_ALL") == "true", do: {0, 0, 0, 0}, else: {127, 0, 0, 1})
+
 # One JSON object per log line, for a log collector. Text stays the default, which reads
 # better in a terminal; Compose turns JSON on.
 if System.get_env("LOG_FORMAT") == "json" do
