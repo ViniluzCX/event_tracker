@@ -191,3 +191,38 @@ bucket. The limit is checked before the body is read.
 
 The buckets live in the memory of one node. With several nodes each would allow the full
 rate, and a restart empties them.
+
+## The state of an entity
+
+```bash
+# What the entity looks like now
+curl -H "Authorization: Bearer $KEY" http://localhost:4000/api/v1/entities/payment/payment-123/state
+
+# What it looked like at 10:07 (by when things happened)
+curl -H "Authorization: Bearer $KEY" "http://localhost:4000/api/v1/entities/payment/payment-123/state?at=2026-12-12T10:07:00Z"
+
+# What the system knew by 10:30 (by when events arrived)
+curl -H "Authorization: Bearer $KEY" "http://localhost:4000/api/v1/entities/payment/payment-123/state?known_at=2026-12-12T10:30:00Z"
+```
+
+The system does not know what your entities mean, so the rule is generic: the `properties` of
+the entity's events are merged **in the order they happened**, and the **last value of each key
+wins**. Send what changed or the whole state in each event, either works.
+
+```
+10:00 payment.created     {amount: 15000, currency: BRL, status: pending}
+10:05 payment.processing  {status: processing}
+10:10 payment.completed   {status: completed, method: pix}
+  -> {amount: 15000, currency: BRL, status: completed, method: pix}
+```
+
+- The merge is shallow (a nested object is replaced whole), `null` is kept as a value, and only
+  `properties` count, not `metadata`.
+- Events at the same instant always apply in the same order (the event's key breaks the tie), so
+  the same events give the same state.
+- **`at`** and **`known_at`** are both **inclusive** (`<=`) and optional. `at` filters by when
+  the event happened (`occurred_at`); `known_at` by when it was stored (`stored_at`). A late event
+  (it happened at 09:00 and arrived at 11:00) is not in the state at a `known_at` of 10:30, but it
+  is in the state `at` 10:30 once it has arrived. `known_at` is precise to the millisecond.
+- Only your service's events count. No events in range is a `404` (there is no state to give), more
+  than 10 000 events is a `422 too_many_events`. The state is worked out on each request.
