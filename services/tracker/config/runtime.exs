@@ -23,6 +23,19 @@ end
 config :tracker, TrackerWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
+# debug logs every SQL statement with its parameters, which include event data. Compose
+# sets info; the default stays debug for local work in a terminal.
+case System.get_env("LOG_LEVEL") do
+  nil ->
+    :ok
+
+  level when level in ~w(debug info warning error) ->
+    config :logger, level: String.to_existing_atom(level)
+
+  other ->
+    raise "LOG_LEVEL must be debug, info, warning or error, got: #{inspect(other)}"
+end
+
 # One JSON object per log line, for a log collector. Text stays the default, which reads
 # better in a terminal; Compose turns JSON on.
 if System.get_env("LOG_FORMAT") == "json" do
