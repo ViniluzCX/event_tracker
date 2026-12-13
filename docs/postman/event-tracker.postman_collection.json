@@ -80,7 +80,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"id\": \"{{event_id}}\",\n  \"event\": \"payment.completed\",\n  \"entity\": {\n    \"type\": \"payment\",\n    \"id\": \"payment-123\"\n  },\n  \"timestamp\": \"{{$isoTimestamp}}\",\n  \"properties\": {\n    \"amount\": 15000,\n    \"currency\": \"BRL\"\n  }\n}"
+          "raw": "{\n  \"id\": \"{{event_id}}\",\n  \"event\": \"payment.completed\",\n  \"entity\": {\n    \"type\": \"payment\",\n    \"id\": \"payment-123\"\n  },\n  \"timestamp\": \"{{event_timestamp}}\",\n  \"properties\": {\n    \"amount\": 15000,\n    \"currency\": \"BRL\"\n  }\n}"
         }
       },
       "event": [
