@@ -47,3 +47,7 @@ config :tracker, :event_store,
 # No metrics port and no background reading of the database in tests: they would collide
 # between runs and bypass the SQL sandbox.
 config :tracker, Tracker.Metrics, server: false, inbox_poll: false
+
+# Off by default in tests: they all call as the same service and would share one bucket.
+# The tests of the limiter and of its plug switch it on for themselves.
+config :tracker, Tracker.RateLimit, enabled: false

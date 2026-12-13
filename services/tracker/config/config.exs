@@ -41,6 +41,13 @@ config :tracker, Tracker.Metrics,
   port: 9568,
   ip: {127, 0, 0, 1}
 
+# How fast one service may call the API (see Tracker.RateLimit). Per second, and the burst
+# a bucket can hold. Overridden by environment variables in runtime.exs.
+config :tracker, Tracker.RateLimit,
+  enabled: true,
+  write: [per_second: 50, burst: 100],
+  read: [per_second: 10, burst: 20]
+
 # Configure Elixir's Logger
 config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",

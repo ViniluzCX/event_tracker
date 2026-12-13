@@ -10,6 +10,7 @@ defmodule Tracker.Application do
     children =
       [
         TrackerWeb.Telemetry,
+        Tracker.RateLimit.Sweeper,
         Tracker.Repo,
         {Oban, Application.fetch_env!(:tracker, Oban)}
       ] ++
