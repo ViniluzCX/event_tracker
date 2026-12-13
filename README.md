@@ -48,6 +48,9 @@ docker compose exec tracker mix tracker.revoke_api_key <id>           # stops it
 Send it as `Authorization: Bearer etk_...`. Only a SHA-256 of the key is stored, so a lost
 key cannot be recovered: revoke it and create another.
 
+The full public API is described in [`contracts/public-v1.yaml`](contracts/public-v1.yaml) (OpenAPI 3.1):
+every endpoint, its error codes, and the rate limit headers.
+
 ## Sending an event
 
 ```bash
