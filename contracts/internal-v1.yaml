@@ -311,7 +311,21 @@ paths:
         10 000 events. Over it the answer is `422 too_many_events`: the state is never built from
         only some of the events.
 
-        An entity with no events (or none at or before `at`, or none from `source`) is `404`. This
+        **`known_at`** is the second time axis: what the system *knew* at an instant, using the moment
+        each event was stored (`stored_at`, Datomic's transaction time) instead of when it happened. It
+        is **inclusive** too: an event stored at exactly `known_at` is known (`stored_at <= known_at`).
+        A late event (it happened at 09:00 but was stored at 11:00) is not part of the state at a
+        `known_at` of 10:30, though it is part of the state `at` 10:30 once it has arrived. The two
+        can be combined: `at=10:07` and `known_at=10:30` is "what the system knew by 10:30 about the
+        state at 10:07".
+
+        An instant is precise to the **millisecond**, and several transactions can share one. A
+        `known_at` that falls on such a millisecond resolves to the first transaction of it, so an
+        event stored in the same millisecond as an earlier transaction can be left out. Copy a
+        `stored_at` from a response to ask about exactly that event. A `known_at` after the latest
+        transaction is the database as it is now.
+
+        An entity with no events (or none at or before `at`, none known by `known_at`, or none from `source`) is `404`. This
         differs from the timeline, where no events is an empty page: here there is no state to give.
       parameters:
         - name: type
@@ -336,6 +350,13 @@ paths:
           description: |
             Inclusive upper bound on `occurred_at` (`occurred_at <= at`): the state of the entity up to
             and including that instant.
+          schema:
+            $ref: "#/components/schemas/Timestamp"
+        - name: known_at
+          in: query
+          description: |
+            Inclusive upper bound on `stored_at` (`stored_at <= known_at`): the state as the system
+            knew it at that instant. Precise to the millisecond; see above.
           schema:
             $ref: "#/components/schemas/Timestamp"
         - $ref: "#/components/parameters/RequestId"
@@ -363,6 +384,7 @@ paths:
                   event: payment.completed
                   occurred_at: "2026-12-12T10:10:00Z"
                 at: null
+                known_at: null
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -394,6 +416,8 @@ paths:
                       details:
                         fields:
                           - field: at
+                            reason: must be an ISO-8601 UTC timestamp
+                          - field: known_at
                             reason: must be an ISO-8601 UTC timestamp
                 tooManyEvents:
                   value:
@@ -628,6 +652,11 @@ components:
               $ref: "#/components/schemas/Timestamp"
         at:
           description: The `at` that was asked for, echoed back, or `null`.
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        known_at:
+          description: The `known_at` that was asked for, echoed back, or `null`.
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"

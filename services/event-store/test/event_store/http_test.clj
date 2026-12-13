@@ -304,3 +304,40 @@
           (is (= 422 (:status r)))
           (is (= "too_many_events" (code-of r)))
           (is (= {:limit 2 :found 3} (get-in (json-of r) [:error :details]))))))))
+
+(deftest entity-state-known-at-http-test
+  (let [{:keys [app]} (new-app)
+        _ (Thread/sleep 15) ; the first event must not share a millisecond with the schema
+        ids ["01J9Z3K8M2Q4R6T8V0WXYZ000A" "01J9Z3K8M2Q4R6T8V0WXYZ000B" "01J9Z3K8M2Q4R6T8V0WXYZ000C"]
+        _ (doseq [[id at props] (map vector ids
+                                     ["2026-12-12T10:00:00Z" "2026-12-12T10:05:00Z" "2026-12-12T10:10:00Z"]
+                                     [{:status "pending"} {:status "processing"} {:status "completed"}])]
+            (put! app :id id :occurred_at at :entity {:type "payment" :id "p1"} :properties props)
+            (Thread/sleep 15))
+        stored-at (->> (json-of (call app :get "/internal/v1/events" :query "order=asc"))
+                       :items (map :stored_at) vec)
+        state (fn [query] (call app :get "/internal/v1/entities/payment/p1/state" :query query))]
+    (testing "?known_at is inclusive of the event stored at that instant, and echoed back"
+      (let [r (state (str "known_at=" (second stored-at)))
+            body (json-of r)]
+        (is (= 200 (:status r)))
+        (is (= 2 (:event_count body)))
+        (is (= "processing" (get-in body [:state :status])))
+        (is (= (second stored-at) (:known_at body)))))
+    (testing "the first instant knows only the first event"
+      (is (= 1 (:event_count (json-of (state (str "known_at=" (first stored-at))))))))
+    (testing "a future instant knows everything"
+      (is (= 3 (:event_count (json-of (state "known_at=2100-01-01T00:00:00Z"))))))
+    (testing "an instant before any event is 404, not an error"
+      (is (= 404 (:status (state "known_at=1970-01-01T00:00:00Z")))))
+    (testing "at and known_at together"
+      (let [body (json-of (state (str "at=2026-12-12T10:07:00Z&known_at=" (last stored-at))))]
+        (is (= 2 (:event_count body)))
+        (is (= "2026-12-12T10:07:00Z" (:at body)))
+        (is (= (last stored-at) (:known_at body)))))
+    (testing "both parameters are checked and every bad one is listed"
+      (let [r (state "at=yesterday&known_at=tomorrow")
+            fields (set (map :field (get-in (json-of r) [:error :details :fields])))]
+        (is (= 422 (:status r)))
+        (is (= "invalid_query" (code-of r)))
+        (is (= #{"at" "known_at"} fields))))))

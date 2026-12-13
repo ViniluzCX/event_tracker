@@ -5,6 +5,7 @@
             [event-store.errors :as errors]
             [event-store.events :as events]
             [event-store.queries :as queries]
+            [event-store.timetravel :as tt]
             [event-store.validation :as validation]
             [jsonista.core :as json])
   (:import (java.time Instant)
@@ -95,15 +96,27 @@
 
 ;; --- entity state -----------------------------------------------------------
 
+(defn- parse-instant-param
+  "[date-or-nil error-or-nil] for an optional ISO-8601 query parameter."
+  [params k]
+  (if-let [raw (get params k)]
+    (let [v (parse-iso-instant-or-invalid raw)]
+      (if (= ::invalid v)
+        [nil {:field k :reason "must be an ISO-8601 UTC timestamp"}]
+        [v nil]))
+    [nil nil]))
+
 (defn entity-state-handler [conn]
   (fn [request]
     (let [params (:query-params request)
-          at     (some-> (get params "at") parse-iso-instant-or-invalid)]
-      (if (= ::invalid at)
-        (errors/invalid-query-response
-         [{:field "at" :reason "must be an ISO-8601 UTC timestamp"}])
+          [at at-error] (parse-instant-param params "at")
+          [known-at known-at-error] (parse-instant-param params "known_at")
+          errors (keep identity [at-error known-at-error])]
+      (if (seq errors)
+        (errors/invalid-query-response errors)
         (let [{:keys [type id]} (:path-params request)
-              state (queries/entity-state (d/db conn) type id
+              db    (cond-> (d/db conn) known-at (tt/known-at known-at))
+              state (queries/entity-state db type id
                                           (cond-> {}
                                             (get params "source") (assoc :source (get params "source"))
                                             at (assoc :at at)))]
@@ -111,5 +124,6 @@
             {:status 200
              :body   (assoc state
                             :entity {:type type :id id}
-                            :at (get params "at"))}
+                            :at (get params "at")
+                            :known_at (get params "known_at"))}
             (errors/not-found-response "no events for this entity")))))))

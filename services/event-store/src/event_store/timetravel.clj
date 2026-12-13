@@ -28,7 +28,16 @@
   an earlier transaction. If this is ever exposed over HTTP, document that
   instants are only precise to the millisecond."
   [db t]
-  (d/as-of db t))
+  (try
+    (d/as-of db t)
+    (catch clojure.lang.ExceptionInfo e
+      ;; Datomic refuses an instant after its latest transaction ("Db not yet
+      ;; available"), and reports it as :unavailable, which this service treats as a
+      ;; failure worth retrying. It is not: nothing has happened since, so what the
+      ;; system knew at that instant is the database as it is now.
+      (if (re-find #"Db not yet available" (str (ex-message e)))
+        db
+        (throw e)))))
 
 (defn event-history
   "Every assertion and retraction ever made about an event, oldest first, as

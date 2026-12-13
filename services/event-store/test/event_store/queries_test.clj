@@ -2,6 +2,7 @@
   (:require [clojure.test :refer [deftest is testing]]
             [event-store.fixtures :as fx]
             [event-store.queries :as q]
+            [event-store.timetravel :as tt]
             [datomic.client.api :as d])
   (:import (clojure.lang ExceptionInfo)))
 
@@ -220,3 +221,76 @@
           (let [data (try (q/entity-state (d/db conn) "t" "big" {}) (catch ExceptionInfo e (ex-data e)))]
             (is (= 4 (:limit data)))
             (is (= 5 (:found data)))))))))
+
+;; --- entity state, as the system knew it --------------------------------------
+
+(defn- seed-arrivals!
+  "Four events of one entity written one after another, 15 ms apart so each has its own
+  transaction instant. D happened first but arrived last (a late event). Returns
+  the connection and the stored-at of each event."
+  []
+  (let [conn (fx/conn-with-schema)
+        ;; The first event must not share a millisecond with the schema transaction: an
+        ;; instant only has millisecond resolution, and as-of would resolve to the schema.
+        _ (Thread/sleep 15)
+        entity {:type "payment" :id "p1"}
+        put! (fn [id at props]
+               (fx/put! conn {:id id :occurred_at at :entity entity :properties props})
+               (Thread/sleep 15))]
+    (put! "A" "2026-12-12T10:00:00Z" {:status "pending" :amount 15000})
+    (put! "B" "2026-12-12T10:05:00Z" {:status "processing"})
+    (put! "C" "2026-12-12T10:10:00Z" {:status "completed"})
+    (put! "D" "2026-12-12T09:00:00Z" {:status "draft" :note "arrived late"})
+    (let [db (d/db conn)
+          stored (into {} (map (juxt :id #(instant (:stored_at %))) (:items (q/list-events db {:order :asc :limit 10}))))]
+      {:conn conn :stored stored})))
+
+(deftest entity-state-known-at-test
+  (let [{:keys [conn stored]} (seed-arrivals!)
+        db (d/db conn)
+        state-known-at (fn [id & [opts]]
+                         (q/entity-state (tt/known-at db (stored id)) "payment" "p1" (or opts {})))]
+    (testing "known-at is inclusive: the event written at exactly that instant is known"
+      (is (= 2 (:event_count (state-known-at "B"))))
+      (is (= "processing" (get-in (state-known-at "B") [:state :status]))))
+    (testing "the events that arrived later are not known yet"
+      (is (= 1 (:event_count (state-known-at "A"))))
+      (is (= 3 (:event_count (state-known-at "C")))))
+    (testing "a late event is invisible before it arrived, and then reorders the history"
+      (is (nil? (get-in (state-known-at "C") [:state :note])))
+      (let [now (q/entity-state db "payment" "p1" {})]
+        (is (= "arrived late" (get-in now [:state :note])))
+        (is (= "completed" (get-in now [:state :status])))
+        (is (= "2026-12-12T09:00:00Z" (:first_event_at now)))))
+    (testing "both axes together: what the system knew at C's arrival, about the state at 10:07"
+      (let [r (state-known-at "C" {:at (instant "2026-12-12T10:07:00Z")})]
+        (is (= "processing" (get-in r [:state :status])))
+        (is (= 2 (:event_count r)))))
+    (testing "and with the late event known, the same question has a different answer"
+      (let [r (q/entity-state db "payment" "p1" {:at (instant "2026-12-12T10:07:00Z")})]
+        (is (= 3 (:event_count r)))
+        (is (= "arrived late" (get-in r [:state :note])))))))
+
+(deftest entity-state-before-anything-was-known-test
+  (let [{:keys [conn]} (seed-arrivals!)
+        db (d/db conn)]
+    (testing "an instant before the first event, even before the schema existed, is 'no state', not an error"
+      (is (nil? (q/entity-state (tt/known-at db (instant "1970-01-01T00:00:00Z")) "payment" "p1" {})))
+      (is (nil? (q/entity-state (tt/known-at db (instant "2000-01-01T00:00:00Z")) "payment" "p1" {}))))))
+
+(deftest known-at-after-the-last-transaction-test
+  (let [{:keys [conn stored]} (seed-arrivals!)
+        db (d/db conn)
+        last-stored (apply max-key #(.getTime ^java.util.Date %) (vals stored))]
+    (testing "an instant after the latest transaction is the database as it is now, not an error"
+      (is (= (q/entity-state db "payment" "p1" {})
+             (q/entity-state (tt/known-at db (instant "2100-01-01T00:00:00Z")) "payment" "p1" {})))
+      (is (= (q/entity-state db "payment" "p1" {})
+             (q/entity-state (tt/known-at db (java.util.Date. (+ (.getTime ^java.util.Date last-stored) 60000)))
+                             "payment" "p1" {}))))
+    (testing "the instant of the latest transaction itself is known"
+      (is (= 4 (:event_count (q/entity-state (tt/known-at db last-stored) "payment" "p1" {})))))
+    (testing "any other failure of as-of is still an error, not swallowed as 'now'"
+      (with-redefs [d/as-of (fn [_ _] (throw (ex-info "boom" {:cognitect.anomalies/category
+                                                              :cognitect.anomalies/fault})))]
+        (is (thrown-with-msg? ExceptionInfo #"boom" (tt/known-at db last-stored)))))))
