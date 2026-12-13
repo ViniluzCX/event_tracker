@@ -1,4 +1,4 @@
-.PHONY: up up-inspect down logs test test-tracker test-event-store smoke clean
+.PHONY: up up-inspect up-observability down logs test test-tracker test-event-store smoke clean
 
 # Creates .env from the example on first use. The real .env is ignored by git.
 .env:
@@ -12,8 +12,13 @@ up: .env
 up-inspect: .env
 	docker compose -f docker-compose.yml -f docker-compose.inspect.yml up -d --build --wait
 
+# Same as up, plus Prometheus (localhost:9090) and Grafana (localhost:3001, login admin).
+up-observability: .env
+	docker compose --profile observability up -d --build --wait
+
+# --profile so the optional services are stopped too when they were started.
 down:
-	docker compose down
+	docker compose --profile observability down
 
 logs:
 	docker compose logs -f
