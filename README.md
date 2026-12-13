@@ -127,3 +127,34 @@ answer, the tracker says `503` and nothing about why.
 
 To look at what Datomic holds directly, `make up-inspect` publishes the event-store on
 `127.0.0.1:3000` (internal token required).
+
+## Logs and metrics
+
+**Logs.** In Compose each log line is one JSON object (`time`, `level`, `service`,
+`message`, and `request_id` or `inbox_id` when known). The same `request_id` appears in
+the tracker and in the event-store for one delivery, so a request can be followed across
+both. Event data is not logged: Compose runs at `LOG_LEVEL=info`. Outside Compose logs are
+text; set `LOG_FORMAT=json` and `LOG_LEVEL` to change that.
+
+**Metrics.** The tracker serves them in the Prometheus format on port 9568, which is **not**
+published to your machine: only services on the Compose network can read it.
+
+| Metric | Meaning |
+|---|---|
+| `tracker_inbox_status_count{status}` | events `received` (waiting), `failed` and `dead` |
+| `tracker_inbox_oldest_received_age_seconds` | age of the oldest event still waiting |
+| `tracker_delivery_lag_seconds` | histogram: time from received to stored |
+| `tracker_delivery_result_total{result}` | delivery attempts: `stored`, `retry`, `failed`, `dead` |
+| `tracker_http_request_duration_seconds{route,method,status}` | latency by route template |
+| `tracker_http_response_total{status}` | responses by status |
+
+Labels come from small fixed sets, never from a source, an event id or a path.
+
+**Dashboard.** `make up-observability` also starts Prometheus (<http://localhost:9090>) and
+Grafana (<http://localhost:3001>, user `admin`, password `GRAFANA_ADMIN_PASSWORD` from
+`.env`, `grafana_dev` by default). The *Event Tracker* dashboard is already there. Both
+listen on this machine only. `make up` does not start them, and `make down` stops them.
+
+What to watch: **Failed** and **Dead** should be 0, and **Oldest received event** should
+stay near 0. If it grows, deliveries are stuck: check the event-store, or run
+`mix tracker.requeue_stuck_events`.
