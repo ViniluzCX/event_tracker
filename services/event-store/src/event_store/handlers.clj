@@ -92,3 +92,24 @@
   (paged-handler (fn [request opts]
            (let [{:keys [type id]} (:path-params request)]
              (queries/entity-timeline (d/db conn) type id opts)))))
+
+;; --- entity state -----------------------------------------------------------
+
+(defn entity-state-handler [conn]
+  (fn [request]
+    (let [params (:query-params request)
+          at     (some-> (get params "at") parse-iso-instant-or-invalid)]
+      (if (= ::invalid at)
+        (errors/invalid-query-response
+         [{:field "at" :reason "must be an ISO-8601 UTC timestamp"}])
+        (let [{:keys [type id]} (:path-params request)
+              state (queries/entity-state (d/db conn) type id
+                                          (cond-> {}
+                                            (get params "source") (assoc :source (get params "source"))
+                                            at (assoc :at at)))]
+          (if state
+            {:status 200
+             :body   (assoc state
+                            :entity {:type type :id id}
+                            :at (get params "at"))}
+            (errors/not-found-response "no events for this entity")))))))

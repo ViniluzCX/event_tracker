@@ -87,6 +87,9 @@
           (= :invalid_query (:code (ex-data e)))
           (errors/invalid-query-response (:fields (ex-data e)))
 
+          (= :too_many_events (:code (ex-data e)))
+          (errors/too-many-events-response (:limit (ex-data e)) (:found (ex-data e)))
+
           (errors/transient-datomic-anomaly? e)
           (do (log-unexpected-error! request e) errors/datomic-unavailable-response)
 

@@ -147,3 +147,76 @@
       (is (= :invalid_query (thrown-code #(q/list-events db {:order :sideways})))))
     (testing "the maximum limit is accepted"
       (is (= 5 (count (:items (q/list-events db {:limit 200}))))))))
+
+;; --- entity state -------------------------------------------------------------
+
+(defn- seed-payment! []
+  (let [conn (fx/conn-with-schema)
+        put! (partial fx/put! conn)
+        entity {:type "payment" :id "p1"}]
+    (put! {:id "A" :occurred_at "2026-12-12T10:00:00Z" :entity entity
+           :properties {:amount 15000 :status "pending"}})
+    (put! {:id "B" :occurred_at "2026-12-12T10:05:00Z" :entity entity
+           :properties {:status "processing"}})
+    (put! {:id "C" :occurred_at "2026-12-12T10:10:00Z" :entity entity
+           :properties {:status "completed" :method "pix"}})
+    (put! {:id "X" :source "other-service" :occurred_at "2026-12-12T10:20:00Z" :entity entity
+           :properties {:status "from-another-service" :extra true}})
+    conn))
+
+(defn- instant [s] (java.util.Date/from (java.time.Instant/parse s)))
+
+(deftest entity-state-test
+  (let [db (d/db (seed-payment!))]
+    (testing "the state of the whole history, from every service"
+      (let [r (q/entity-state db "payment" "p1" {})]
+        (is (= {:amount 15000 :status "from-another-service" :method "pix" :extra true} (:state r)))
+        (is (= 4 (:event_count r)))))
+    (testing ":source keeps only that service's events"
+      (let [r (q/entity-state db "payment" "p1" {:source "payment-service"})]
+        (is (= {:amount 15000 :status "completed" :method "pix"} (:state r)))
+        (is (= 3 (:event_count r)))
+        (is (= "C" (get-in r [:last_event :id])))))
+    (testing "an entity with no events at all is nil, not an empty state"
+      (is (nil? (q/entity-state db "payment" "ghost" {})))
+      (is (nil? (q/entity-state db "user" "p1" {}))))
+    (testing "a service with no events about the entity is nil"
+      (is (nil? (q/entity-state db "payment" "p1" {:source "nobody"}))))))
+
+(deftest entity-state-at-test
+  (let [db (d/db (seed-payment!))
+        state-at (fn [t] (q/entity-state db "payment" "p1" {:source "payment-service" :at (instant t)}))]
+    (testing ":at is inclusive: an event at exactly that instant counts"
+      (is (= "processing" (get-in (state-at "2026-12-12T10:05:00Z") [:state :status]))))
+    (testing "and one a millisecond earlier does not"
+      (is (= "pending" (get-in (state-at "2026-12-12T10:04:59.999Z") [:state :status]))))
+    (testing "between two events, the state is the earlier one"
+      (let [r (state-at "2026-12-12T10:07:00Z")]
+        (is (= {:amount 15000 :status "processing"} (:state r)))
+        (is (= 2 (:event_count r)))
+        (is (= "B" (get-in r [:last_event :id])))))
+    (testing "after the last event it is the full state"
+      (is (= "completed" (get-in (state-at "2030-01-01T00:00:00Z") [:state :status]))))
+    (testing "before the first event the entity did not exist yet: nil"
+      (is (nil? (state-at "2026-12-12T09:59:59.999Z"))))))
+
+(deftest entity-state-limit-test
+  (let [conn (fx/conn-with-schema)]
+    (doseq [n (range 4)]
+      (fx/put! conn {:id (str "E" n) :occurred_at (str "2026-12-12T10:0" n ":00Z")
+                     :entity {:type "t" :id "big"} :properties {:n n}}))
+    (let [db (d/db conn)]
+      (with-redefs [q/max-state-events 4]
+        (testing "exactly the limit is still answered"
+          (is (= 4 (:event_count (q/entity-state db "t" "big" {})))))
+        (testing "an :at that leaves the entity within the limit is answered too"
+          (is (= 3 (:event_count (q/entity-state db "t" "big" {:at (instant "2026-12-12T10:02:00Z")})))))
+        (fx/put! conn {:id "E4" :occurred_at "2026-12-12T10:04:00Z"
+                       :entity {:type "t" :id "big"} :properties {:n 4}}))
+      (with-redefs [q/max-state-events 4]
+        (testing "one more than the limit is refused, never truncated"
+          (is (= :too_many_events
+                 (thrown-code #(q/entity-state (d/db conn) "t" "big" {}))))
+          (let [data (try (q/entity-state (d/db conn) "t" "big" {}) (catch ExceptionInfo e (ex-data e)))]
+            (is (= 4 (:limit data)))
+            (is (= 5 (:found data)))))))))

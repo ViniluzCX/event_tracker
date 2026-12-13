@@ -8,6 +8,7 @@
     409  payload_conflict     key exists with a different payload   (permanent)
     422  invalid_event        PUT body does not match the contract  (permanent)
     422  invalid_query        bad filter, cursor or pagination      (permanent)
+    422  too_many_events     an entity has too many events to work out its state
     503  datomic_unavailable  transient database failure           (retry)
     500  internal_error       a bug on our side                     (retry)")
 
@@ -29,6 +30,11 @@
 
 (defn invalid-query-response [fields]
   (error-response 422 "invalid_query" "invalid query parameters" {:fields (vec fields)}))
+
+(defn too-many-events-response [limit found]
+  (error-response 422 "too_many_events"
+                  "the entity has more events than a state can be worked out from"
+                  {:limit limit :found found}))
 
 (defn payload-conflict-response [stored-hash]
   (error-response 409 "payload_conflict" "event key already stored with a different payload"

@@ -251,3 +251,56 @@
       (is (= 422 (:status (put! app :metadata big)))))
     (testing "nothing was stored"
       (is (= [] (:items (json-of (call app :get "/internal/v1/events"))))))))
+
+;; --- entity state -------------------------------------------------------------
+
+(defn- put-state-events! [app]
+  (doseq [[id at props] [["01J9Z3K8M2Q4R6T8V0WXYZ000A" "2026-12-12T10:00:00Z" {:status "pending" :amount 15000}]
+                         ["01J9Z3K8M2Q4R6T8V0WXYZ000B" "2026-12-12T10:05:00Z" {:status "processing"}]
+                         ["01J9Z3K8M2Q4R6T8V0WXYZ000C" "2026-12-12T10:10:00Z" {:status "completed"}]]]
+    (put! app :id id :occurred_at at :entity {:type "payment" :id "p1"} :properties props)))
+
+(deftest entity-state-http-test
+  (let [{:keys [app]} (new-app)
+        _ (put-state-events! app)
+        get-state (fn [& [query]] (call app :get "/internal/v1/entities/payment/p1/state" :query query))]
+    (testing "200 with the state, the counts and the entity"
+      (let [r (get-state)
+            body (json-of r)]
+        (is (= 200 (:status r)))
+        (is (= {:status "completed" :amount 15000} (:state body)))
+        (is (= 3 (:event_count body)))
+        (is (= {:type "payment" :id "p1"} (:entity body)))
+        (is (= "2026-12-12T10:00:00Z" (:first_event_at body)))
+        (is (= "2026-12-12T10:10:00Z" (:last_event_at body)))
+        (is (= "01J9Z3K8M2Q4R6T8V0WXYZ000C" (get-in body [:last_event :id])))
+        (is (nil? (:at body)))))
+    (testing "?at is inclusive and is echoed back"
+      (let [body (json-of (get-state "at=2026-12-12T10:05:00Z"))]
+        (is (= "processing" (get-in body [:state :status])))
+        (is (= "2026-12-12T10:05:00Z" (:at body)))))
+    (testing "?source keeps only that service"
+      (is (= 404 (:status (get-state "source=other-service")))))
+    (testing "an entity with no events is 404 not_found"
+      (let [r (call app :get "/internal/v1/entities/payment/ghost/state")]
+        (is (= 404 (:status r)))
+        (is (= "not_found" (code-of r)))))
+    (testing "before the first event it is 404 too"
+      (is (= 404 (:status (get-state "at=2026-12-12T09:00:00Z")))))
+    (testing "a bad ?at is 422 invalid_query naming the field"
+      (let [r (get-state "at=yesterday")]
+        (is (= 422 (:status r)))
+        (is (= "invalid_query" (code-of r)))
+        (is (= "at" (get-in (json-of r) [:error :details :fields 0 :field])))))
+    (testing "needs the internal token"
+      (is (= 401 (:status (call app :get "/internal/v1/entities/payment/p1/state" :auth nil)))))))
+
+(deftest entity-state-too-many-events-http-test
+  (let [{:keys [app]} (new-app)
+        _ (put-state-events! app)]
+    (with-redefs [event-store.queries/max-state-events 2]
+      (let [r (call app :get "/internal/v1/entities/payment/p1/state")]
+        (testing "422 too_many_events with the limit and the count"
+          (is (= 422 (:status r)))
+          (is (= "too_many_events" (code-of r)))
+          (is (= {:limit 2 :found 3} (get-in (json-of r) [:error :details]))))))))

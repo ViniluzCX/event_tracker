@@ -8,6 +8,7 @@
   d/datoms) from the cursor, using a composite [entity occurred-at key] tuple for
   the timeline. The API contract does not change."
   (:require [datomic.client.api :as d]
+            [event-store.projection :as projection]
             [jsonista.core :as json])
   (:import (java.time Instant)
            (java.util Base64 Date)))
@@ -149,3 +150,27 @@
   [db entity-type entity-id opts]
   (fetch-event-page db (merge {:entity [entity-type entity-id]} (select-keys opts [:source]))
         (validate-and-default-options (merge {:order :asc} opts))))
+
+;; --- entity state -----------------------------------------------------------
+
+(def max-state-events
+  "The most events one state is worked out from. The fold reads every event of the
+  entity, so past this the call is refused rather than slow, and never answered
+  with a state built from only some of the events."
+  10000)
+
+(defn entity-state
+  "The state of an entity (see event-store.projection) from its events, or nil when it
+  has none. opts: :source keeps only that service's events; :at is an inclusive
+  upper bound on occurred_at (events at exactly :at count). Throws too_many_events
+  when the entity has more than max-state-events events."
+  [db entity-type entity-id {:keys [source at]}]
+  (let [filters (cond-> {:entity [entity-type entity-id]} source (assoc :source source))
+        rows    (->> (find-matching-event-rows db filters)
+                     (filter (fn [[_ occ _]] (or (nil? at) (not (pos? (compare occ at)))))))]
+    (when (> (count rows) max-state-events)
+      (throw (ex-info "too_many_events" {:code  :too_many_events
+                                         :limit max-state-events
+                                         :found (count rows)})))
+    (when (seq rows)
+      (projection/project (load-api-records db (map first rows))))))

@@ -14,7 +14,8 @@
     ["/events"                    {:get (handlers/list-events-handler conn)}]
     ["/events/:source/:id"        {:get (handlers/get-event-handler conn)
                                    :put (handlers/put-event-handler conn)}]
-    ["/entities/:type/:id/events" {:get (handlers/entity-timeline-handler conn)}]]])
+    ["/entities/:type/:id/events" {:get (handlers/entity-timeline-handler conn)}]
+    ["/entities/:type/:id/state"  {:get (handlers/entity-state-handler conn)}]]])
 
 (defn build-ring-app
   "Builds the Ring handler. `conn` is a Datomic connection and `token` the
