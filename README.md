@@ -158,3 +158,33 @@ listen on this machine only. `make up` does not start them, and `make down` stop
 What to watch: **Failed** and **Dead** should be 0, and **Oldest received event** should
 stay near 0. If it grows, deliveries are stuck: check the event-store, or run
 `mix tracker.requeue_stuck_events`.
+
+## Rate limit
+
+Each service (`source`) has two buckets: **writes** (`POST /events`) and **reads** (the
+GETs). A bucket holds a burst and refills at a steady rate, so short bursts are fine and a
+service that keeps calling too fast is held back. Defaults:
+
+| | per second | burst |
+|---|---|---|
+| writes | 50 | 100 |
+| reads | 10 | 20 |
+
+Set `RATE_LIMIT_WRITE_PER_SECOND`, `RATE_LIMIT_WRITE_BURST`, `RATE_LIMIT_READ_PER_SECOND`
+and `RATE_LIMIT_READ_BURST` in `.env` to change them, or `RATE_LIMIT_ENABLED=false` to turn it
+off. A bad value stops the application at start.
+
+Every answer carries `X-RateLimit-Limit` (the burst) and `X-RateLimit-Remaining`. Over the
+limit the answer is `429` with `Retry-After` (seconds):
+
+```json
+{"error": {"code": "rate_limited", "message": "too many requests, retry later",
+           "details": {"retry_after_seconds": 1}}}
+```
+
+A refused request was not recorded, so sending it again later is safe. Requests that end in
+an error (`422`, `409`...) still count. A request without a valid key is a `401` and uses no
+bucket. The limit is checked before the body is read.
+
+The buckets live in the memory of one node. With several nodes each would allow the full
+rate, and a restart empties them.
