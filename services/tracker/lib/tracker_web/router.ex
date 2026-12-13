@@ -10,9 +10,13 @@ defmodule TrackerWeb.Router do
   end
 
   # The key is checked first: nothing is read from a client without a valid key.
-  pipeline :authenticated_json do
+  pipeline :authenticated do
     plug TrackerWeb.Plugs.RequireApiKey
+    # After the key: the query string is only read for a client that has one.
+    plug :fetch_query_params
+  end
 
+  pipeline :json_body do
     plug Plug.Parsers,
       parsers: [:json],
       pass: [],
@@ -26,9 +30,17 @@ defmodule TrackerWeb.Router do
     get "/health", HealthController, :index
 
     scope "/" do
-      pipe_through :authenticated_json
+      pipe_through :authenticated
 
-      post "/events", EventController, :create
+      get "/events", EventController, :index
+      get "/events/:id", EventController, :show
+      get "/entities/:type/:id/timeline", TimelineController, :show
+
+      scope "/" do
+        pipe_through :json_body
+
+        post "/events", EventController, :create
+      end
     end
   end
 end

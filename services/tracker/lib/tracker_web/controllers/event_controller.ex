@@ -2,10 +2,33 @@ defmodule TrackerWeb.EventController do
   @moduledoc false
   use TrackerWeb, :controller
 
+  alias Tracker.Events
   alias Tracker.Inbox
   alias Tracker.Ingestion.EventParams
 
   action_fallback TrackerWeb.FallbackController
+
+  plug TrackerWeb.Plugs.RequireOwnSource when action == :index
+
+  def index(%{assigns: %{source: source}} = conn, params) do
+    case Events.list_events(source, params) do
+      {:ok, page} ->
+        render(conn, :index, page: page)
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  def show(%{assigns: %{source: source}} = conn, %{"id" => id}) do
+    case Events.get_event(source, id) do
+      {:ok, result} ->
+        render(conn, :read, result: result)
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
 
   def create(%{assigns: %{source: source}} = conn, _params) do
     case EventParams.validate_and_normalize(event_body(conn), source) do
